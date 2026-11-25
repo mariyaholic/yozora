@@ -15,6 +15,8 @@ func TestMatchTwitchTitle(t *testing.T) {
 		{[]string{"(2) streamer - Twitch - Microsoft Edge"}, "Stream title", "streamer", 1},
 		{[]string{"streamer - Twitch - Personal - Microsoft Edge"}, "Stream title", "streamer", 1},
 		{[]string{"streamer - Twitch and 3 more pages - Personal - Microsoft Edge"}, "Stream title", "streamer", 1},
+		{[]string{"streamer - Twitch - Brave"}, "Stream title", "streamer", 1},
+		{[]string{"streamer - Twitch \u2014 Mozilla Firefox"}, "Stream title", "streamer", 1},
 		{[]string{"streamer - Twitch - Google Chrome"}, "streamer - Twitch", "", 1},
 		{[]string{"streamer - Twitch - Google Chrome"}, "streamer", "", 1},
 		{[]string{"streamer - Twitch", "streamer - Twitch - Google Chrome"}, "Stream title", "streamer", 2},

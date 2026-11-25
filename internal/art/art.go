@@ -94,7 +94,7 @@ func (r *Resolver) initCache() {
 				name := entry.Name()
 				ext := filepath.Ext(name)
 				stem := strings.TrimSuffix(name, ext)
-				if entry.IsDir() || (ext != ".png" && ext != ".jpg") || len(stem) != 40 {
+				if entry.IsDir() || (ext != ".png" && ext != ".jpg" && ext != ".webp") || len(stem) != 40 {
 					continue
 				}
 				if _, err := hex.DecodeString(stem); err != nil {
@@ -220,6 +220,18 @@ func (r *Resolver) Resolve(t Track, prefer string) Lookup {
 	return Lookup{Via: "default"}
 }
 
+// ResolveLocal reads only the local SMTC thumbnail without calling catalog APIs.
+func (r *Resolver) ResolveLocal(t Track) Lookup {
+	l := r.localArt(t, keyOf(t.Source, t.Title, t.Artist, t.Album))
+	if t.Source == "youtubemusic" {
+		l.DiscordURL = YouTubeMusicSymbolURL
+		if l.ImageURL == "" {
+			l.Via = "symbol"
+		}
+	}
+	return l
+}
+
 // catalogArt asks iTunes first and Deezer only when iTunes has nothing.
 func (r *Resolver) catalogArt(t Track, key string) Lookup {
 	if l := r.itunesArt(t, key); l.ImageURL != "" {
@@ -240,6 +252,8 @@ func (r *Resolver) localArt(t Track, key string) Lookup {
 	ext := ".png"
 	if len(data) > 2 && data[0] == 0xFF && data[1] == 0xD8 {
 		ext = ".jpg"
+	} else if len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		ext = ".webp"
 	}
 	name := key + ext
 	if int64(len(data)) > r.cacheMax {
@@ -275,24 +289,43 @@ func (r *Resolver) itunesArt(t Track, key string) Lookup {
 	}
 	r.mu.Unlock()
 
+	rawTerm := strings.TrimSpace(t.Title + " " + t.Artist)
+	l, ok := r.queryITunes(rawTerm, country)
+	if !ok {
+		return Lookup{}
+	}
+	if l.ImageURL == "" {
+		if cleaned := cleanCatalogTerm(t.Title, t.Artist); cleaned != "" && cleaned != rawTerm {
+			var ok2 bool
+			l, ok2 = r.queryITunes(cleaned, country)
+			if !ok2 {
+				return Lookup{}
+			}
+		}
+	}
+	r.remember(key, l)
+	return l
+}
+
+func (r *Resolver) queryITunes(term, country string) (Lookup, bool) {
 	q := url.Values{}
-	q.Set("term", strings.TrimSpace(t.Title+" "+t.Artist))
+	q.Set("term", term)
 	q.Set("media", "music")
 	q.Set("limit", "1")
 	q.Set("country", country)
 	req, err := http.NewRequest(http.MethodGet, r.itunesURL+"?"+q.Encode(), nil)
 	if err != nil {
-		return Lookup{}
+		return Lookup{}, false
 	}
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
 		log.Printf("art: itunes: %v", err)
-		return Lookup{}
+		return Lookup{}, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("art: itunes: status %d", resp.StatusCode)
-		return Lookup{}
+		return Lookup{}, false
 	}
 	var out struct {
 		Results []struct {
@@ -301,15 +334,17 @@ func (r *Resolver) itunesArt(t Track, key string) Lookup {
 		} `json:"results"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return Lookup{}
+		return Lookup{}, false
 	}
-	l := Lookup{}
 	if len(out.Results) > 0 {
-		big := strings.Replace(out.Results[0].ArtworkURL100, "100x100bb", "600x600bb", 1)
-		l = Lookup{ImageURL: big, ListenURL: out.Results[0].TrackViewURL, Via: "itunes"}
+		if raw := strings.TrimSpace(out.Results[0].ArtworkURL100); raw != "" {
+			if u, err := url.Parse(raw); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+				big := strings.Replace(raw, "100x100bb", "600x600bb", 1)
+				return Lookup{ImageURL: big, ListenURL: out.Results[0].TrackViewURL, Via: "itunes"}, true
+			}
+		}
 	}
-	r.remember(key, l)
-	return l
+	return Lookup{}, true
 }
 
 func (r *Resolver) remember(key string, l Lookup) {
@@ -337,7 +372,7 @@ func (r *Resolver) StartServer(port int) (string, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/art/", func(w http.ResponseWriter, req *http.Request) {
 		name := filepath.Base(req.URL.Path)
-		if !strings.HasSuffix(name, ".png") && !strings.HasSuffix(name, ".jpg") {
+		if !strings.HasSuffix(name, ".png") && !strings.HasSuffix(name, ".jpg") && !strings.HasSuffix(name, ".webp") {
 			http.NotFound(w, req)
 			return
 		}

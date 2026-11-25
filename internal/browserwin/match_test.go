@@ -15,6 +15,18 @@ func TestStripBrowserDecoration(t *testing.T) {
 		"Video - YouTube and 1 more page - Personal - Microsoft\u200b Edge",
 		"Video - YouTube - Personal - Microsoft\u200b Edge",
 		"Video - YouTube and 10 more pages - Personal - Microsoft Edge",
+		"Video - YouTube - Microsoft Edge Beta",
+		"Video - YouTube - Personal - Microsoft\u200b Edge Canary",
+		"Video - YouTube - Google Chrome Beta",
+		"Video - YouTube - Brave",
+		"Video - YouTube - Opera",
+		"Video - YouTube - Opera GX",
+		"Video - YouTube - Vivaldi",
+		"Video - YouTube - Chromium",
+		"Video - YouTube - Arc",
+		"Video - YouTube \u2014 Mozilla Firefox",
+		"Video - YouTube \u2014 Mozilla Firefox Private Browsing",
+		"Video - YouTube - Mozilla Firefox",
 		"(3) Video - YouTube - Google Chrome", "(999+) Video - YouTube",
 	} {
 		if got := StripBrowserDecoration(title); got != "Video - YouTube" {
