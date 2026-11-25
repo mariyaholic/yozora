@@ -94,6 +94,49 @@ func sameArtist(a, b string) bool {
 	return len([]rune(short)) >= 3 && strings.Contains(long, short)
 }
 
+// stripBracketedText drops parenthetical or bracketed asides from a title or artist.
+func stripBracketedText(s string) string {
+	var b strings.Builder
+	depth := 0
+	for _, c := range s {
+		switch {
+		case c == '(' || c == '[' || c == '（':
+			depth++
+		case c == ')' || c == ']' || c == '）':
+			if depth > 0 {
+				depth--
+			}
+		case depth == 0:
+			b.WriteRune(c)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// primaryArtistName isolates the lead artist from SMTC multi-artist strings ("A, B", "A & B", "A feat. B").
+func primaryArtistName(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimSuffix(s, " - Topic")
+	s = stripBracketedText(s)
+	lower := strings.ToLower(s)
+	cut := len(s)
+	for _, sep := range []string{", ", " & ", " feat. ", " feat ", " ft. ", " ft ", "; ", " / ", " x ", " × "} {
+		if idx := strings.Index(lower, sep); idx > 0 && idx < cut {
+			cut = idx
+		}
+	}
+	return strings.TrimSpace(s[:cut])
+}
+
+func cleanCatalogTerm(title, artist string) string {
+	bt := stripBracketedText(title)
+	pa := primaryArtistName(artist)
+	if bt == "" {
+		bt = strings.TrimSpace(title)
+	}
+	return strings.TrimSpace(bt + " " + pa)
+}
+
 // deezerArt is the fallback when iTunes has nothing. Unlike the iTunes search, which trusts its
 // top hit, it takes a result only when both title and artist agree with the playing track.
 func (r *Resolver) deezerArt(t Track) Lookup {
@@ -108,23 +151,43 @@ func (r *Resolver) deezerArt(t Track) Lookup {
 	}
 	r.mu.Unlock()
 
+	l, ok := r.queryDeezer(t.Artist, t.Title, t)
+	if !ok {
+		return Lookup{}
+	}
+	if l.ImageURL == "" {
+		pa := primaryArtistName(t.Artist)
+		bt := stripBracketedText(t.Title)
+		if pa != "" && bt != "" && (pa != strings.TrimSpace(t.Artist) || bt != strings.TrimSpace(t.Title)) {
+			var ok2 bool
+			l, ok2 = r.queryDeezer(pa, bt, t)
+			if !ok2 {
+				return Lookup{}
+			}
+		}
+	}
+	r.remember(key, l)
+	return l
+}
+
+func (r *Resolver) queryDeezer(artist, title string, orig Track) (Lookup, bool) {
 	clean := func(s string) string { return strings.ReplaceAll(s, `"`, " ") }
 	q := url.Values{}
-	q.Set("q", `artist:"`+clean(t.Artist)+`" track:"`+clean(t.Title)+`"`)
+	q.Set("q", `artist:"`+clean(artist)+`" track:"`+clean(title)+`"`)
 	q.Set("limit", "5")
 	req, err := http.NewRequest(http.MethodGet, r.deezerURL+"?"+q.Encode(), nil)
 	if err != nil {
-		return Lookup{}
+		return Lookup{}, false
 	}
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
 		log.Printf("art: deezer: %v", err)
-		return Lookup{}
+		return Lookup{}, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("art: deezer: status %d", resp.StatusCode)
-		return Lookup{}
+		return Lookup{}, false
 	}
 	var out struct {
 		Data []struct {
@@ -139,11 +202,10 @@ func (r *Resolver) deezerArt(t Track) Lookup {
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return Lookup{}
+		return Lookup{}, false
 	}
-	l := Lookup{}
 	for _, d := range out.Data {
-		if !sameTitle(d.Title, t.Title) || !sameArtist(d.Artist.Name, t.Artist) {
+		if !sameTitle(d.Title, orig.Title) || !sameArtist(d.Artist.Name, orig.Artist) {
 			continue
 		}
 		img := d.Album.CoverXL
@@ -154,9 +216,7 @@ func (r *Resolver) deezerArt(t Track) Lookup {
 			continue
 		}
 		// No ListenURL: a Deezer page would sit under a button labelled for another service.
-		l = Lookup{ImageURL: img, Via: "deezer"}
-		break
+		return Lookup{ImageURL: img, Via: "deezer"}, true
 	}
-	r.remember(key, l)
-	return l
+	return Lookup{}, true
 }
