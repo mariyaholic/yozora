@@ -5,6 +5,7 @@ package presence
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -73,6 +74,8 @@ type Engine struct {
 	browserPrior     browserClassification
 	browserPriorArt  art.Lookup
 	classifyPending  bool
+	browserRetried   bool
+	browserRetryAt   time.Time
 	Cfg              *config.Holder
 	Art              artworkResolver
 	StateDir         string
@@ -105,6 +108,12 @@ type Engine struct {
 	lastVia           string
 	artGeneration     uint64
 	artConfig         string
+	thumbHad          bool
+	thumbSettled      bool
+	thumbRetries      int
+	thumbRetryAt      time.Time
+	localArtPending   bool
+	artPending        bool
 	sentArtURL        string
 	sentConfig        string
 	published         *discordipc.Activity
@@ -244,8 +253,31 @@ func (e *Engine) pick(now time.Time) *player.Track {
 		e.mu.Lock()
 		e.spotify = nil
 		e.mu.Unlock()
+		sp = nil
 	}
-	return player.Arbitrate(sessions, cfg.Sources.Order, cfg.Sources.Blocked)
+	best := player.Arbitrate(sessions, cfg.Sources.Order, cfg.Sources.Blocked)
+	if best != nil && sp != nil && !player.IsBlocked(*sp, cfg.Sources.Blocked) && strings.TrimSpace(sp.Title) != "" {
+		if best.Source == "spotify" && strings.EqualFold(strings.TrimSpace(best.Title), strings.TrimSpace(sp.Title)) {
+			enriched := *best
+			if enriched.ArtURL == "" && sp.ArtURL != "" {
+				enriched.ArtURL = sp.ArtURL
+			}
+			if enriched.ListenURL == "" && sp.ListenURL != "" {
+				enriched.ListenURL = sp.ListenURL
+			}
+			return &enriched
+		}
+		if best.Source == "spotifyapi" && best.ArtURL == "" && best.Thumb == nil {
+			for _, s := range sessions {
+				if s.Source == "spotify" && s.Thumb != nil && strings.EqualFold(strings.TrimSpace(s.Title), strings.TrimSpace(best.Title)) {
+					enriched := *best
+					enriched.Thumb = s.Thumb
+					return &enriched
+				}
+			}
+		}
+	}
+	return best
 }
 
 func (e *Engine) step(now time.Time) {
@@ -262,6 +294,14 @@ func (e *Engine) step(now time.Time) {
 		e.artConfig = resolverKey
 		e.artGeneration++
 		e.classifyPending = false
+		e.browserRetried = false
+		e.browserRetryAt = time.Time{}
+		e.thumbHad = false
+		e.thumbSettled = false
+		e.thumbRetries = 0
+		e.thumbRetryAt = time.Time{}
+		e.localArtPending = false
+		e.artPending = false
 		// Keep prior classification for source revocation checks until the
 		// replacement resolver commits; publishing is held while it runs.
 		// Tab-only cache entries may currently suppress selection when YouTube
@@ -292,6 +332,7 @@ func (e *Engine) step(now time.Time) {
 	id := identityOf(cur)
 	e.mu.Lock()
 	changed := identityOf(e.cur) != id
+	artSourceChanged := !changed && cur != nil && e.cur != nil && cur.ArtURL != "" && cur.ArtURL != e.cur.ArtURL
 	// Only retain YouTube evidence for one continuously selected media item.
 	// Play/pause and active-tab changes do not change that item. A gap,
 	// different source application or different metadata invalidates it.
@@ -300,7 +341,7 @@ func (e *Engine) step(now time.Time) {
 		e.browserPriorArt = art.Lookup{}
 	}
 	e.cur = cur
-	if changed {
+	if changed || artSourceChanged {
 		e.artGeneration++
 	}
 	identityChanged := id != e.lastIdentity
@@ -311,6 +352,14 @@ func (e *Engine) step(now time.Time) {
 		e.lastDiscordArtURL = ""
 		e.lastListenURL = ""
 		e.lastVia = ""
+		e.browserRetried = false
+		e.browserRetryAt = time.Time{}
+		e.thumbHad = false
+		e.thumbSettled = false
+		e.thumbRetries = 0
+		e.thumbRetryAt = time.Time{}
+		e.localArtPending = false
+		e.artPending = false
 	}
 	e.mu.Unlock()
 	if changed {
@@ -363,18 +412,26 @@ func (e *Engine) step(now time.Time) {
 	e.mu.Lock()
 	_, classified := e.browserCache[browserIdentity(*cur)]
 	needsClassification := e.Art != nil && cur.Source == "browser" && !classified && !e.classifyPending
+	browserRetry := e.Art != nil && cur.Source == "browser" && !e.classifyPending && !e.browserRetried && !e.browserRetryAt.IsZero() && !now.Before(e.browserRetryAt)
+	if browserRetry {
+		e.browserRetried = true
+		e.browserRetryAt = time.Time{}
+		e.artGeneration++
+	}
 	e.mu.Unlock()
-	if identityChanged || needsClassification || resolverConfigChanged {
+	if identityChanged || artSourceChanged || needsClassification || resolverConfigChanged || browserRetry {
 		// A browser replacement is about to be classified; do not leave a revoked card up meanwhile.
 		if revoked && cur.Source == "browser" && (lastSend.IsZero() || now.Sub(lastSend) >= time.Duration(cfg.Presence.MinUpdateSecs)*time.Second) {
 			e.clear(now, "")
 		}
-		e.resolveArtAsync(*cur, cfg.Art.Prefer, id)
+		e.resolveArtAsync(*cur, cfg.Art.Prefer, id, now)
 		return
 	}
 	e.mu.Lock()
 	classification := e.browserCache[browserIdentity(*cur)]
 	pending := cur.Source == "browser" && (e.classifyPending || classification.Service != cur.Service || classification.VideoID != cur.VideoID || classification.Channel != cur.Channel)
+	shouldRefreshLocal := !pending && !e.classifyPending && !e.artPending && e.Art != nil && cur.Thumb != nil && !e.thumbSettled && !e.localArtPending &&
+		(!e.thumbHad || (e.thumbRetries < 3 && !e.thumbRetryAt.IsZero() && !now.Before(e.thumbRetryAt)))
 	e.mu.Unlock()
 	if pending {
 		// A replacement awaiting browser classification cannot safely be published yet.
@@ -382,6 +439,9 @@ func (e *Engine) step(now time.Time) {
 			e.clear(now, "")
 		}
 		return
+	}
+	if shouldRefreshLocal {
+		e.resolveLocalArtAsync(*cur, id, now)
 	}
 	// Detection and artwork above keep running while paused, so the panel preview follows the player.
 	if paused {
@@ -739,7 +799,7 @@ func buildActivity(name string, activityType, displayType int, details, state st
 	return a
 }
 
-func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
+func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string, now time.Time) {
 	if e.Art == nil {
 		return
 	}
@@ -747,6 +807,7 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 	generation := e.artGeneration
 	resolverKey := artworkConfigKey(e.Cfg.Get())
 	previous, previousArt := e.browserPrior, e.browserPriorArt
+	e.artPending = true
 	e.classifyPending = t.Source == "browser"
 	enumerate := e.EnumerateWindows
 	if enumerate == nil {
@@ -768,6 +829,7 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 		classification := browserClassification{}
 		activeMatch := false
 		retained := false
+		transientAddressErr := false
 		if t.Source == "browser" {
 			windows := enumerate()
 			titles := make([]string, len(windows))
@@ -794,6 +856,8 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 								classification.VideoID = id
 							}
 						}
+					} else if errors.Is(err, browserwin.ErrOmniboxFocused) || errors.Is(err, browserwin.ErrUIABusy) {
+						transientAddressErr = true
 					}
 				}
 			} else if index, count := browserwin.MatchTwitchTitle(titles, t.Title, t.Artist); count >= 1 {
@@ -815,6 +879,8 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 								classification.Channel = login
 							}
 						}
+					} else if errors.Is(err, browserwin.ErrOmniboxFocused) || errors.Is(err, browserwin.ErrUIABusy) {
+						transientAddressErr = true
 					}
 				}
 			} else if tabsEnabled {
@@ -868,7 +934,10 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 			if previews, ok := e.Art.(interface{ TwitchThumbnail(string) (string, string) }); ok {
 				image, via = previews.TwitchThumbnail(classification.Channel)
 			}
-			lookup.ImageURL, lookup.DiscordURL, lookup.Via = image, image, via
+			lookup.DiscordURL = image
+			if via != "symbol" || lookup.ImageURL == "" || lookup.Via == "symbol" || lookup.Via == "default" {
+				lookup.ImageURL, lookup.Via = image, via
+			}
 		}
 		if classification.VideoID != "" {
 			image, via := art.YouTubeSymbolURL, "symbol"
@@ -877,7 +946,10 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 			} else if thumbnails, ok := e.Art.(interface{ YouTubeThumbnail(string) (string, string) }); ok {
 				image, via = thumbnails.YouTubeThumbnail(classification.VideoID)
 			}
-			lookup.ImageURL, lookup.DiscordURL, lookup.Via = image, image, via
+			lookup.DiscordURL = image
+			if via != "symbol" || lookup.ImageURL == "" || lookup.Via == "symbol" || lookup.Via == "default" {
+				lookup.ImageURL, lookup.Via = image, via
+			}
 		}
 		imageURL := lookup.ImageURL
 
@@ -893,6 +965,9 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 			}
 		}
 		e.mu.Lock()
+		if e.artGeneration == generation {
+			e.artPending = false
+		}
 		current := e.artGeneration == generation && artworkConfigKey(e.Cfg.Get()) == resolverKey && e.cur != nil && identityOf(e.cur) == identity
 		if current {
 			if t.Source == "browser" {
@@ -907,9 +982,67 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string) {
 			e.lastDiscordArtURL = discordArt
 			e.lastListenURL = lookup.ListenURL
 			e.lastVia = lookup.Via
+			e.thumbHad = t.Thumb != nil
+			e.thumbSettled = lookup.Via != "" && lookup.Via != "default" && lookup.Via != "symbol"
+			e.thumbRetries = 0
+			if t.Thumb != nil && !e.thumbSettled {
+				e.thumbRetryAt = now.Add(2 * time.Second)
+			} else {
+				e.thumbRetryAt = time.Time{}
+			}
+			if transientAddressErr && !e.browserRetried && classification.VideoID == "" && classification.Channel == "" {
+				e.browserRetryAt = now.Add(2 * time.Second)
+			} else {
+				e.browserRetryAt = time.Time{}
+			}
 		}
 		e.mu.Unlock()
 		if current {
+			e.writeState()
+		}
+	}()
+}
+
+func (e *Engine) resolveLocalArtAsync(t player.Track, identity string, now time.Time) {
+	resolver, ok := e.Art.(interface{ ResolveLocal(art.Track) art.Lookup })
+	if !ok {
+		e.mu.Lock()
+		e.thumbSettled = true
+		e.thumbRetryAt = time.Time{}
+		e.mu.Unlock()
+		return
+	}
+	e.mu.Lock()
+	generation := e.artGeneration
+	resolverKey := artworkConfigKey(e.Cfg.Get())
+	e.localArtPending = true
+	e.thumbHad = true
+	e.thumbRetries++
+	e.thumbRetryAt = now.Add(2 * time.Second)
+	e.mu.Unlock()
+	go func() {
+		local := resolver.ResolveLocal(art.Track{
+			Source: t.Source, Title: t.Title, Artist: t.Artist, Album: t.Album,
+			ArtURL: t.ArtURL, Thumb: t.Thumb,
+		})
+		e.mu.Lock()
+		if e.artGeneration == generation {
+			e.localArtPending = false
+		}
+		current := e.artGeneration == generation && artworkConfigKey(e.Cfg.Get()) == resolverKey && e.cur != nil && identityOf(e.cur) == identity
+		updated := false
+		if current && local.ImageURL != "" && local.Via != "" {
+			e.lastArtURL = local.ImageURL
+			if local.DiscordURL != "" {
+				e.lastDiscordArtURL = local.DiscordURL
+			}
+			e.lastVia = local.Via
+			e.thumbSettled = true
+			e.thumbRetryAt = time.Time{}
+			updated = true
+		}
+		e.mu.Unlock()
+		if updated {
 			e.writeState()
 		}
 	}()

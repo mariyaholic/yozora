@@ -94,6 +94,7 @@ func (t Track) StatusName() string {
 }
 
 type Manager struct {
+	mu  sync.RWMutex
 	mgr *wrt.Object
 }
 
@@ -159,7 +160,12 @@ func Connect() (*Manager, error) {
 }
 
 func (m *Manager) Close() {
-	if m != nil && m.mgr != nil {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.mgr != nil {
 		m.mgr.Release()
 		m.mgr = nil
 	}
@@ -253,7 +259,11 @@ func (w *Watcher) Run(ctx context.Context) {
 }
 
 func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
-	_ = wrt.ComInit()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := wrt.ComInit(); err != nil {
+		return nil, err
+	}
 	op, err := wrt.CallAsync(ref, 6, 5*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("smtc thumb: open: %w", err)
@@ -275,8 +285,12 @@ func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
 	}
 	defer ras.Release()
 
-	size, _ := wrt.CallU64Getter(ras, 6)
-	if size == 0 || size > 16<<20 {
+	const maxThumbSize = 16 << 20
+	size, err := wrt.CallU64Getter(ras, 6)
+	if err != nil {
+		return nil, fmt.Errorf("smtc thumb: size: %w", err)
+	}
+	if size == 0 || size > maxThumbSize {
 		return nil, fmt.Errorf("smtc thumb: bad size %d", size)
 	}
 	var inRaw unsafe.Pointer
@@ -297,40 +311,53 @@ func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
 	reader := wrt.NewObject(rdrRaw)
 	defer reader.Release()
 
-	op2, err := wrt.CallAsyncObj(reader, 29, uintptr(size), 5*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("smtc thumb: load: %w", err)
+	buf := make([]byte, 0, size)
+	for uint64(len(buf)) < size {
+		remaining := size - uint64(len(buf))
+		op2, err := wrt.CallAsyncObj(reader, 29, uintptr(remaining), 5*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("smtc thumb: load: %w", err)
+		}
+		var loaded uint32
+		resErr := wrt.GetResults(op2, iidAsyncOpU32(), unsafe.Pointer(&loaded))
+		op2.Release()
+		if resErr != nil {
+			return nil, fmt.Errorf("smtc thumb: load results: %w", resErr)
+		}
+		if loaded == 0 {
+			break
+		}
+		if uint64(loaded) > remaining {
+			return nil, fmt.Errorf("smtc thumb: bad loaded %d", loaded)
+		}
+		chunk := make([]byte, loaded)
+		if _, err := wrt.VtCall(reader, 14, uintptr(loaded), uintptr(unsafe.Pointer(&chunk[0]))); err != nil {
+			return nil, fmt.Errorf("smtc thumb: read: %w", err)
+		}
+		buf = append(buf, chunk...)
 	}
-	defer op2.Release()
-	var loaded uint32
-	if err := wrt.GetResults(op2, iidAsyncOpU32(), unsafe.Pointer(&loaded)); err != nil {
-		return nil, fmt.Errorf("smtc thumb: load results: %w", err)
-	}
-	if loaded == 0 || uint64(loaded) > size {
-		return nil, fmt.Errorf("smtc thumb: bad loaded %d", loaded)
-	}
-	buf := make([]byte, loaded)
-	if _, err := wrt.VtCall(reader, 14, uintptr(loaded), uintptr(unsafe.Pointer(&buf[0]))); err != nil {
-		return nil, fmt.Errorf("smtc thumb: read: %w", err)
+	if len(buf) == 0 {
+		return nil, fmt.Errorf("smtc thumb: empty")
 	}
 	return buf, nil
 }
 
-var (
-	rdrFacOnce sync.Once
-	rdrFac     *wrt.Object
-	rdrFacErr  error
-)
+// dataReaderStatics holds the DataReader activation factory once activation succeeds.
+var dataReaderStatics factoryCache
 
 func dataReaderFactory() (*wrt.Object, error) {
-	rdrFacOnce.Do(func() {
-		rdrFac, rdrFacErr = wrt.GetActivationFactory(classDataReader, wrt.MustGUID(iidDataRdrFac))
+	return dataReaderStatics.get(func() (*wrt.Object, error) {
+		return wrt.GetActivationFactory(classDataReader, wrt.MustGUID(iidDataRdrFac))
 	})
-	return rdrFac, rdrFacErr
 }
 
 func (m *Manager) eachSession(fn func(i uint32, sess *wrt.Object) bool) error {
-	if m == nil || m.mgr == nil {
+	if m == nil {
+		return fmt.Errorf("smtc: not connected")
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.mgr == nil {
 		return fmt.Errorf("smtc: not connected")
 	}
 	vec, err := wrt.CallObjectGetter(m.mgr, 7)
@@ -378,22 +405,34 @@ func (m *Manager) Sessions() ([]Track, error) {
 }
 
 func (m *Manager) thumbnail(appID string) ([]byte, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := wrt.ComInit(); err != nil {
+		return nil, err
+	}
 	var data []byte
+	var thumbErr error
 	found := false
 	err := m.eachSession(func(_ uint32, sess *wrt.Object) bool {
-		id, err := wrt.CallStringGetter(sess, 6)
-		if err != nil || id != appID {
+		id, idErr := wrt.CallStringGetter(sess, 6)
+		if idErr != nil || id != appID {
 			return true
 		}
 		found = true
-		data, err = readSessionThumbnail(sess)
-		return false
+		data, thumbErr = readSessionThumbnail(sess)
+		if thumbErr == nil && len(data) > 0 {
+			return false
+		}
+		return true
 	})
 	if err != nil {
 		return nil, err
 	}
 	if !found {
 		return nil, fmt.Errorf("smtc thumb: session %q gone", appID)
+	}
+	if thumbErr != nil {
+		return nil, thumbErr
 	}
 	if len(data) == 0 {
 		return nil, fmt.Errorf("smtc thumb: empty")
@@ -410,6 +449,9 @@ func readSessionThumbnail(sess *wrt.Object) ([]byte, error) {
 	var mpRaw unsafe.Pointer
 	if err := wrt.GetResults(op, iidAsyncOpMediaProps(), unsafe.Pointer(&mpRaw)); err != nil {
 		return nil, fmt.Errorf("media properties results: %w", err)
+	}
+	if mpRaw == nil {
+		return nil, fmt.Errorf("media properties: null")
 	}
 	mp := wrt.NewObject(mpRaw)
 	defer mp.Release()
@@ -458,6 +500,9 @@ func (m *Manager) session(sess *wrt.Object) (Track, error) {
 	if err := wrt.GetResults(op, iidAsyncOpMediaProps(), unsafe.Pointer(&mpRaw)); err != nil {
 		return t, fmt.Errorf("media properties results: %w", err)
 	}
+	if mpRaw == nil {
+		return t, fmt.Errorf("media properties: null")
+	}
 	mp := wrt.NewObject(mpRaw)
 	defer mp.Release()
 
@@ -468,7 +513,10 @@ func (m *Manager) session(sess *wrt.Object) (Track, error) {
 	t.AlbumTitle, _ = wrt.CallStringGetter(mp, 10)
 	t.TrackNumber, _ = wrt.CallI32Getter(mp, 11)
 
-	t.Thumb = sync.OnceValues(func() ([]byte, error) { return m.thumbnail(appID) })
+	if ref, err := wrt.CallObjectGetter(mp, 15); err == nil {
+		ref.Release()
+		t.Thumb = sync.OnceValues(func() ([]byte, error) { return m.thumbnail(appID) })
+	}
 	return t, nil
 }
 

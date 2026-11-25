@@ -30,7 +30,12 @@ var (
 		}
 		var class [256]uint16
 		n, _, _ := getClassName.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
-		if n == 0 || syscall.UTF16ToString(class[:]) != "Chrome_WidgetWin_1" {
+		if n == 0 {
+			return 1
+		}
+		switch syscall.UTF16ToString(class[:n]) {
+		case "Chrome_WidgetWin_1", "MozillaWindowClass":
+		default:
 			return 1
 		}
 		length, _, _ := getTextLength.Call(hwnd)
@@ -48,8 +53,8 @@ var (
 	})
 )
 
-// Enumerate scans visible top-level Chromium windows. Process-image verification
-// is intentionally omitted; classification still requires an exact title match.
+// Enumerate scans visible top-level Chromium and Firefox windows. Process-image
+// verification is intentionally omitted; classification still requires an exact title match.
 func Enumerate() []Window {
 	enumMu.Lock()
 	defer enumMu.Unlock()

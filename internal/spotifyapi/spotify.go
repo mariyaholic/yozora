@@ -112,6 +112,10 @@ func (p *Provider) Token() (string, error) {
 	return p.access, nil
 }
 
+type apiImage struct {
+	URL string `json:"url"`
+}
+
 type npResp struct {
 	IsPlaying  bool  `json:"is_playing"`
 	ProgressMS int64 `json:"progress_ms"`
@@ -121,11 +125,14 @@ type npResp struct {
 			Name string `json:"name"`
 		} `json:"artists"`
 		Album struct {
-			Name   string `json:"name"`
-			Images []struct {
-				URL string `json:"url"`
-			} `json:"images"`
+			Name   string     `json:"name"`
+			Images []apiImage `json:"images"`
 		} `json:"album"`
+		Images []apiImage `json:"images"`
+		Show   struct {
+			Name   string     `json:"name"`
+			Images []apiImage `json:"images"`
+		} `json:"show"`
 		DurationMS   int64             `json:"duration_ms"`
 		ExternalUrls map[string]string `json:"external_urls"`
 	} `json:"item"`
@@ -137,6 +144,7 @@ func (p *Provider) Poll() (*player.Track, error) {
 		return nil, err
 	}
 	q := url.Values{}
+	q.Set("additional_types", "track,episode")
 	if p.Market != "" && p.Market != "from_token" {
 		q.Set("market", p.Market)
 	}
@@ -165,20 +173,33 @@ func (p *Provider) Poll() (*player.Track, error) {
 	if np.Item == nil || strings.TrimSpace(np.Item.Name) == "" {
 		return nil, nil
 	}
+	album := np.Item.Album.Name
+	if album == "" {
+		album = np.Item.Show.Name
+	}
+	artURL := firstImage(np.Item.Album.Images)
+	if artURL == "" {
+		artURL = firstImage(np.Item.Images)
+	}
+	if artURL == "" {
+		artURL = firstImage(np.Item.Show.Images)
+	}
 	t := &player.Track{
 		Source:      "spotifyapi",
 		AppID:       "api.spotify.com",
 		Player:      "Spotify",
 		Title:       np.Item.Name,
-		Album:       np.Item.Album.Name,
+		Album:       album,
 		Playing:     np.IsPlaying,
 		PositionSec: float64(np.ProgressMS) / 1000,
 		DurationSec: float64(np.Item.DurationMS) / 1000,
 		LastUpdated: time.Now(),
-		ArtURL:      firstImage(np.Item.Album.Images),
+		ArtURL:      artURL,
 	}
 	if len(np.Item.Artists) > 0 {
 		t.Artist = np.Item.Artists[0].Name
+	} else if np.Item.Show.Name != "" {
+		t.Artist = np.Item.Show.Name
 	}
 	if u, ok := np.Item.ExternalUrls["spotify"]; ok {
 		t.ListenURL = u
@@ -186,9 +207,7 @@ func (p *Provider) Poll() (*player.Track, error) {
 	return t, nil
 }
 
-func firstImage(imgs []struct {
-	URL string `json:"url"`
-}) string {
+func firstImage(imgs []apiImage) string {
 	for _, im := range imgs {
 		if im.URL != "" {
 			return im.URL

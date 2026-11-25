@@ -57,7 +57,7 @@ func openUIA(hwnd uintptr) (*wrt.Object, *wrt.Object, func(), error) {
 		}
 	}
 	if !uiaBusy.CompareAndSwap(false, true) {
-		return nil, nil, cleanup, errors.New("UIA busy")
+		return nil, nil, cleanup, ErrUIABusy
 	}
 	cleanups = append(cleanups, func() { uiaBusy.Store(false) })
 	runtime.LockOSThread()
@@ -144,6 +144,15 @@ func ReadAddressBar(hwnd uintptr) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Chromium OmniboxViewViews and Firefox urlbar-input remain stable across browser locales and versions.
+	classOmnibox, err := textProperty(30012, "OmniboxViewViews")
+	if err != nil {
+		return "", err
+	}
+	firefoxAid, err := textProperty(30011, "urlbar-input")
+	if err != nil {
+		return "", err
+	}
 	name, err := textProperty(30005, "Address and search bar")
 	if err != nil {
 		return "", err
@@ -162,7 +171,15 @@ func ReadAddressBar(hwnd uintptr) (string, error) {
 		}
 		return o, nil
 	}
-	either, err := combine(28, name, aid)
+	browserMatch, err := combine(28, classOmnibox, firefoxAid)
+	if err != nil {
+		return "", err
+	}
+	legacyMatch, err := combine(28, name, aid)
+	if err != nil {
+		return "", err
+	}
+	either, err := combine(28, browserMatch, legacyMatch)
 	if err != nil {
 		return "", err
 	}
@@ -179,7 +196,7 @@ func ReadAddressBar(hwnd uintptr) (string, error) {
 	}
 	var focused int32
 	if _, err = uiaCall(found, 26, uintptr(unsafe.Pointer(&focused))); err != nil || focused != 0 {
-		return "", errors.New("UIA omnibox focused or unavailable")
+		return "", ErrOmniboxFocused
 	}
 	var value uiaVariant
 	defer clearVariant(&value)
