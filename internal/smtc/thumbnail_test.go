@@ -64,6 +64,19 @@ func TestCapturedThumbnailReusesFirstResult(t *testing.T) {
 	runtime.KeepAlive([]*thumbCOMFixture{sess, op, mp, ref})
 }
 
+// growFixtureStack pre-expands the test goroutine stack so runtime.morestack does
+// not relocate stack-backed uintptr out-parameters during Go COM callbacks.
+func growFixtureStack(depth int) byte {
+	var frame [256]byte
+	frame[0] = byte(depth)
+	if depth > 0 {
+		return frame[0] + growFixtureStack(depth-1)
+	}
+	return frame[0]
+}
+
+var fixtureStackSink byte
+
 func TestSessionSkipsAbsentThumbnail(t *testing.T) {
 	sess, op, mp := newThumbCOMFixture(), newThumbCOMFixture(), newThumbCOMFixture()
 	fixtureObjectGetter(sess, 7, op)
@@ -79,6 +92,9 @@ func TestSessionSkipsAbsentThumbnail(t *testing.T) {
 	})
 	sess.vt[6] = syscall.NewCallback(func(_, out uintptr) uintptr { *(*uintptr)(fixtureOut(out)) = 0; return 0 })
 
+	fixtureStackSink ^= growFixtureStack(48)
+	var warm unsafe.Pointer
+	syscall.SyscallN(op.vt[0], uintptr(unsafe.Pointer(op)), 0, uintptr(unsafe.Pointer(&warm)))
 	tr, err := (&Manager{}).session(sess.object())
 	if err != nil {
 		t.Fatalf("session: %v", err)
@@ -107,6 +123,9 @@ func TestManagerThumbnailPreservesReadError(t *testing.T) {
 	sess.vt[6] = syscall.NewCallback(func(_, out uintptr) uintptr { *(*uintptr)(fixtureOut(out)) = 0; return 0 })
 	sess.vt[7] = syscall.NewCallback(func(_, out uintptr) uintptr { return 0x80004005 })
 
+	fixtureStackSink ^= growFixtureStack(48)
+	var warm unsafe.Pointer
+	syscall.SyscallN(vec.vt[0], uintptr(unsafe.Pointer(vec)), 0, uintptr(unsafe.Pointer(&warm)))
 	m := &Manager{mgr: mgr.object()}
 	_, err := m.thumbnail("")
 	if err == nil || !strings.Contains(err.Error(), "media properties") {
