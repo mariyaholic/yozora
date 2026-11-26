@@ -168,6 +168,69 @@ type cardPreview struct {
 	Hidden  bool   `json:"hidden"`
 }
 
+type hiddenRequestError struct{ error }
+
+// AddHiddenRule adds a validated rule unless the config already contains it.
+func AddHiddenRule(path string, holder *config.Holder, rule player.HiddenRule) error {
+	rule.Artist, rule.Title = strings.TrimSpace(rule.Artist), strings.TrimSpace(rule.Title)
+	if err := config.ValidateHiddenRule(rule); err != nil {
+		return hiddenRequestError{err}
+	}
+	return editHiddenRules(path, holder, func(current *config.Config) error {
+		if slices.ContainsFunc(current.Sources.Hidden, rule.Same) {
+			return nil
+		}
+		rules := append(current.Sources.Hidden, rule)
+		if err := config.ValidateHidden(rules); err != nil {
+			return hiddenRequestError{err}
+		}
+		current.Sources.Hidden = rules
+		return nil
+	})
+}
+
+// RemoveHiddenRules removes all stored rules equal to any rule in the batch.
+func RemoveHiddenRules(path string, holder *config.Holder, rules []player.HiddenRule) error {
+	if len(rules) == 0 || len(rules) > config.MaxHiddenRules {
+		return hiddenRequestError{fmt.Errorf("remove_rules must contain 1 to %d rules", config.MaxHiddenRules)}
+	}
+	return editHiddenRules(path, holder, func(current *config.Config) error {
+		current.Sources.Hidden = slices.DeleteFunc(current.Sources.Hidden, func(stored player.HiddenRule) bool {
+			return slices.ContainsFunc(rules, stored.Same)
+		})
+		return nil
+	})
+}
+
+// UnhideTrack removes every saved rule that matches the track.
+func UnhideTrack(path string, holder *config.Holder, track player.Track) error {
+	return editHiddenRules(path, holder, func(current *config.Config) error {
+		matching := player.MatchingHiddenRules(track, current.Sources.Hidden)
+		current.Sources.Hidden = slices.DeleteFunc(current.Sources.Hidden, func(stored player.HiddenRule) bool {
+			return slices.Contains(matching, stored)
+		})
+		return nil
+	})
+}
+
+func editHiddenRules(path string, holder *config.Holder, edit func(*config.Config) error) error {
+	configMu.Lock()
+	defer configMu.Unlock()
+
+	current, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	if err := edit(current); err != nil {
+		return err
+	}
+	if err := config.Save(current, path); err != nil {
+		return err
+	}
+	_, err = holder.Reload()
+	return err
+}
+
 func registerCard(mux *http.ServeMux, d Deps, configMu *sync.Mutex, auth func(http.HandlerFunc) http.HandlerFunc) {
 	jsonOut := func(w http.ResponseWriter, v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -240,25 +303,23 @@ func registerCard(mux *http.ServeMux, d Deps, configMu *sync.Mutex, auth func(ht
 		}
 		out.Sample = !ok
 		out.Playing = track.Playing
-		out.Hidden = player.IsHidden(track, d.Cfg.Get().Sources.Hidden)
+		out.Hidden = !out.Sample && player.IsHidden(track, d.Cfg.Get().Sources.Hidden)
 		out.Details, out.State, out.Large, out.Small = cardtemplate.New(card.Details, card.State, card.LargeText, card.SmallText, card.PausedDetails).Render(track, now)
 		jsonOut(w, out)
 	}))
-	// Hidden rules change one at a time, by value, so two panels or a hand edit cannot be
-	// overwritten by a stale copy of the whole list.
 	mux.HandleFunc("/api/hidden", auth(func(w http.ResponseWriter, r *http.Request) {
-		configMu.Lock()
-		defer configMu.Unlock()
 		switch r.Method {
 		case http.MethodGet:
 		case http.MethodPost:
 			var payload struct {
-				Add    *player.HiddenRule `json:"add"`
-				Remove *player.HiddenRule `json:"remove"`
+				Add         *player.HiddenRule  `json:"add"`
+				Remove      *player.HiddenRule  `json:"remove"`
+				RemoveRules []player.HiddenRule `json:"remove_rules"`
+				UnhideTrack *player.HiddenRule  `json:"unhide_track"`
 			}
-			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
 			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&payload); err != nil || (payload.Add == nil) == (payload.Remove == nil) {
+			if err := decoder.Decode(&payload); err != nil {
 				http.Error(w, "invalid hidden request", 400)
 				return
 			}
@@ -266,33 +327,27 @@ func registerCard(mux *http.ServeMux, d Deps, configMu *sync.Mutex, auth func(ht
 				http.Error(w, "trailing hidden payload", 400)
 				return
 			}
-			current, err := config.Load(d.CfgPath)
+			var err error
+			switch {
+			case payload.Add != nil && payload.Remove == nil && payload.RemoveRules == nil && payload.UnhideTrack == nil:
+				err = AddHiddenRule(d.CfgPath, d.Cfg, *payload.Add)
+			case payload.Add == nil && payload.Remove != nil && payload.RemoveRules == nil && payload.UnhideTrack == nil:
+				err = RemoveHiddenRules(d.CfgPath, d.Cfg, []player.HiddenRule{*payload.Remove})
+			case payload.Add == nil && payload.Remove == nil && payload.RemoveRules != nil && payload.UnhideTrack == nil:
+				err = RemoveHiddenRules(d.CfgPath, d.Cfg, payload.RemoveRules)
+			case payload.Add == nil && payload.Remove == nil && payload.RemoveRules == nil && payload.UnhideTrack != nil:
+				err = UnhideTrack(d.CfgPath, d.Cfg, player.Track{Artist: payload.UnhideTrack.Artist, Title: payload.UnhideTrack.Title})
+			default:
+				http.Error(w, "invalid hidden request", 400)
+				return
+			}
 			if err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			if rule := payload.Add; rule != nil {
-				rule.Artist, rule.Title = strings.TrimSpace(rule.Artist), strings.TrimSpace(rule.Title)
-				next := append(slices.Clone(current.Sources.Hidden), *rule)
-				if !slices.ContainsFunc(current.Sources.Hidden, rule.Same) {
-					if err := config.ValidateHidden(next); err != nil {
-						http.Error(w, err.Error(), 400)
-						return
-					}
-					current.Sources.Hidden = next
-				} else if err := config.ValidateHiddenRule(*rule); err != nil {
+				var invalid hiddenRequestError
+				if errors.As(err, &invalid) {
 					http.Error(w, err.Error(), 400)
-					return
+				} else {
+					http.Error(w, err.Error(), 500)
 				}
-			} else {
-				current.Sources.Hidden = slices.DeleteFunc(slices.Clone(current.Sources.Hidden), payload.Remove.Same)
-			}
-			if err := config.Save(current, d.CfgPath); err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			if _, err := d.Cfg.Reload(); err != nil {
-				http.Error(w, err.Error(), 500)
 				return
 			}
 		default:

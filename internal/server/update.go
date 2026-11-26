@@ -5,14 +5,13 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"uika-resonance/internal/update"
 )
 
-// registerUpdate adds the update check result and the one-click install. The
-// install only ever starts from a POST carrying the panel token, which the
-// panel sends when the user presses Update now.
+// registerUpdate adds the authenticated update routes for the panel.
 func registerUpdate(mux *http.ServeMux, d Deps, auth func(http.HandlerFunc) http.HandlerFunc) {
 	write := func(w http.ResponseWriter, code int) {
 		st := update.Status{Version: "", Verification: update.ModeChecksum, Install: update.InstallStatus{State: update.PhaseIdle}}
@@ -46,6 +45,34 @@ func registerUpdate(mux *http.ServeMux, d Deps, auth func(http.HandlerFunc) http
 			}
 			http.Error(w, err.Error(), code)
 			return
+		}
+		write(w, http.StatusOK)
+	}))
+	mux.HandleFunc("/api/update/dismiss", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Attempt uint64 `json:"attempt"`
+		}
+		if r.Body != nil {
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+				http.Error(w, "invalid dismiss request", http.StatusBadRequest)
+				return
+			} else if err == nil {
+				if err2 := dec.Decode(new(any)); !errors.Is(err2, io.EOF) {
+					http.Error(w, "trailing dismiss payload", http.StatusBadRequest)
+					return
+				}
+			}
+		}
+		if updater, ok := d.Update.(interface{ DismissErrorAttempt(uint64) bool }); ok {
+			updater.DismissErrorAttempt(req.Attempt)
+		} else if updater, ok := d.Update.(interface{ DismissError() }); ok {
+			updater.DismissError()
 		}
 		write(w, http.StatusOK)
 	}))

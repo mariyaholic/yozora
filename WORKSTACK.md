@@ -6,10 +6,11 @@ Active open threads and latest handoff.
 - (none open)
 
 ## Latest Handoff
-From→To: gemini.impl → mariyaholic
-Done: Fixed SMTC thumbnail COM initialization/locking/read errors, Chromium and Firefox window/omnibox detection, WebP caching and catalog fallback queries, Spotify episode artwork and `spotifyapi` cross-enrichment, engine late-thumbnail and transient UIA retries, and callback stack warmup in SMTC COM fixture tests (`SIM-001`).
-Next: Review and merge PR #26 (`fix/thumbnail-resolution`) once GitHub Actions `verify` completes cleanly.
-Files: `internal/smtc/`, `internal/browserwin/`, `internal/art/`, `internal/spotifyapi/`, `internal/presence/engine.go`, `internal/presence/thumbnail_resolution_test.go`, `WORKSTACK.md`, `LEARNINGS.md`
-Verify: Pending re-run of Windows CI after fixing `TestSessionSkipsAbsentThumbnail`; local `gofmt -l`, `GOOS=windows` build/`go test -c`, `go vet` (only the 4 pre-existing `unsafe.Pointer` diagnostics), portable `browserwin` tests, and `bash scripts/check-state-linux-shadow.sh` passing.
-Blockers: None locally (`check-ui.cjs` lacks `playwright` npm module; UI files unchanged).
+From→To: gemini.tower → mariyaholic
+Done: Polished the updating system (download byte/percent progress, last-checked time, dev-build status, GitHub 403/429 rate-limit messages, attempt-guarded `POST /api/update/dismiss`), polished the show/hide track system (fixed unhide artwork skip + hide abort, `hidden_matches`, atomic `unhide_track` + batch `remove_rules`, preview Show on Discord button, manual rule add/filter/active highlight, tray menu-open snapshot Hide/Unhide), added zero-bloat QoL (`publish_reason`, Spotify HTTP 429 `Retry-After` backoff/UI cooldown, Recent quick-hide), and drafted `docs/HARNESS-YOZORA-ARCHITECTURE.md` for a separate layered harness-presence app.
+Next: Review and merge the PR for `feat/polish-update-hidden-qol`, or open a separate repo for the harness-presence app based on `docs/HARNESS-YOZORA-ARCHITECTURE.md`.
+Files: `internal/update/`, `internal/player/`, `internal/presence/`, `internal/spotifyapi/`, `internal/server/`, `internal/tray/`, `internal/cli/traymenu*.go`, `docs/HARNESS-YOZORA-ARCHITECTURE.md`, `WORKSTACK.md`, `LEARNINGS.md`
+Verify: `gofmt -l`, `git diff --check`, `ui.html` JS syntax check, `GOOS=windows` app build and `go test -c` for all packages, `GOOS=windows go vet ./...` (only the 4 pre-existing `unsafe.Pointer` diagnostics), `bash scripts/check-state-linux-shadow.sh` (10x + 100x `-race`), and `gpt-6.2-astra` re-verification (`APPROVED`) all passed; `SIM-002` logged in `LEARNINGS.md`.
+Blockers: None locally (`scripts/check-ui.cjs` requires npm `playwright`; native Windows tests run on GitHub Actions `verify`).
+
 
