@@ -47,7 +47,7 @@ func newDownloader(base string, allow func(*url.URL) bool, tmp string) *download
 
 // fetch downloads one asset of tag into dst, refusing more than max bytes,
 // and returns its SHA-256.
-func (d *downloader) fetch(ctx context.Context, tag, name, dst string, max int64) (string, error) {
+func (d *downloader) fetch(ctx context.Context, tag, name, dst string, maxBytes int64, onProgress func(downloaded, total int64)) (string, error) {
 	u, err := url.Parse(d.base + "/v" + tag + "/" + name)
 	if err != nil || !d.allow(u) {
 		return "", fmt.Errorf("refusing to download %s from %s", name, d.base)
@@ -65,31 +65,57 @@ func (d *downloader) fetch(ctx context.Context, tag, name, dst string, max int64
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download %s: github answered %s", name, resp.Status)
 	}
-	if resp.ContentLength > max {
-		return "", fmt.Errorf("download %s: larger than the %d MB limit", name, max>>20)
+	if resp.ContentLength > maxBytes {
+		return "", fmt.Errorf("download %s: larger than the %d MB limit", name, maxBytes>>20)
 	}
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, max+1))
+	writer := io.MultiWriter(f, h)
+	total := max(0, resp.ContentLength)
+	if onProgress != nil {
+		writer = &progressWriter{dst: writer, total: total, onProgress: onProgress}
+	}
+	n, err := io.Copy(writer, io.LimitReader(resp.Body, maxBytes+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", name, err)
 	}
-	if n > max {
-		return "", fmt.Errorf("download %s: larger than the %d MB limit", name, max>>20)
+	if n > maxBytes {
+		return "", fmt.Errorf("download %s: larger than the %d MB limit", name, maxBytes>>20)
+	}
+	if onProgress != nil {
+		onProgress(n, total)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type progressWriter struct {
+	dst        io.Writer
+	total      int64
+	written    int64
+	reported   int64
+	onProgress func(downloaded, total int64)
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	w.written += int64(n)
+	if w.written-w.reported >= 64<<10 {
+		w.reported = w.written
+		w.onProgress(w.written, w.total)
+	}
+	return n, err
 }
 
 // get downloads the installer and the checksum list into a fresh directory
 // and returns the installer's path and computed SHA-256 along with the list.
 // The directory is removed again on any error.
-func (d *downloader) get(ctx context.Context, tag string, stage func(string)) (dir, installer, sum string, sums map[string]string, err error) {
+func (d *downloader) get(ctx context.Context, tag string, stage func(string), onProgress func(downloaded, total int64)) (dir, installer, sum string, sums map[string]string, err error) {
 	sweepStale(d.tmp)
 	dir, err = os.MkdirTemp(d.tmp, tempPrefix)
 	if err != nil {
@@ -102,13 +128,13 @@ func (d *downloader) get(ctx context.Context, tag string, stage func(string)) (d
 			os.RemoveAll(createdDir)
 		}
 	}()
-	stage("downloading")
+	stage(PhaseDownloading)
 	installer = filepath.Join(dir, installerName)
-	if sum, err = d.fetch(ctx, tag, installerName, installer, maxInstaller); err != nil {
+	if sum, err = d.fetch(ctx, tag, installerName, installer, maxInstaller, onProgress); err != nil {
 		return "", "", "", nil, err
 	}
 	sumsPath := filepath.Join(dir, sumsName)
-	if _, err = d.fetch(ctx, tag, sumsName, sumsPath, maxSums); err != nil {
+	if _, err = d.fetch(ctx, tag, sumsName, sumsPath, maxSums, nil); err != nil {
 		return "", "", "", nil, err
 	}
 	b, err := os.ReadFile(sumsPath)

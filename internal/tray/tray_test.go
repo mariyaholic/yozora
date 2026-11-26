@@ -155,6 +155,87 @@ func TestBuildMenuStates(t *testing.T) {
 	}
 }
 
+func TestBuildMenuTrackVisibilityRows(t *testing.T) {
+	for _, tc := range []struct {
+		name, lang string
+		state      State
+		wantID     uintptr
+		wantLabel  string
+	}{
+		{"hide en", "en", State{Title: "Song", CanHide: true}, cmdHideTrack, "Hide this song"},
+		{"show en", "en", State{Title: "Song", CanHide: true, Hidden: true}, cmdUnhideTrack, "Show this song on Discord"},
+		{"hide ja", "ja", State{Title: "Song", CanHide: true}, cmdHideTrack, "この曲を非表示"},
+		{"show ja", "ja", State{Title: "Song", CanHide: true, Hidden: true}, cmdUnhideTrack, "この曲を Discord に表示"},
+		{"blank title", "en", State{Title: " \t", CanHide: true, Hidden: true}, 0, ""},
+		{"unavailable", "en", State{Title: "Song", Hidden: true}, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var id uintptr
+			var label string
+			for _, row := range buildMenu(tc.lang, &tc.state, "") {
+				if row.ID == cmdHideTrack || row.ID == cmdUnhideTrack {
+					if id != 0 || row.Disabled || row.Checked {
+						t.Fatalf("unexpected track visibility row %+v", row)
+					}
+					id, label = row.ID, row.Label
+				}
+			}
+			if id != tc.wantID || label != tc.wantLabel {
+				t.Fatalf("visibility row = (%d, %q), want (%d, %q)", id, label, tc.wantID, tc.wantLabel)
+			}
+		})
+	}
+}
+
+type hidingController struct{ fakeController }
+
+func (h *hidingController) HideTrack(title, artist string) {
+	h.fired = append(h.fired, "hide:"+title+":"+artist)
+}
+
+func (h *hidingController) UnhideTrack(title, artist string) {
+	h.fired = append(h.fired, "unhide:"+title+":"+artist)
+}
+
+func TestTrackVisibilityCommandsUseMenuSnapshot(t *testing.T) {
+	h := &hidingController{}
+	p := New(h)
+	for _, tc := range []struct {
+		state State
+		id    uintptr
+	}{
+		{State{Title: "Night Walk", Artist: "Mira", CanHide: true}, cmdHideTrack},
+		{State{Title: "Day Walk", Artist: "Ada", CanHide: true, Hidden: true}, cmdUnhideTrack},
+	} {
+		h.state = tc.state
+		rows := p.menuRows("en")
+		found := false
+		for _, row := range rows {
+			if row.ID == tc.id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("menu omitted command %d for %+v", tc.id, tc.state)
+		}
+		h.state = State{Title: "Next song", Artist: "Next artist", CanHide: true}
+		if !p.dispatchMenuSelection(tc.id) {
+			t.Fatalf("command %d was not handled", tc.id)
+		}
+	}
+	if want := []string{"hide:Night Walk:Mira", "unhide:Day Walk:Ada"}; !reflect.DeepEqual(h.fired, want) {
+		t.Fatalf("commands fired = %v, want %v", h.fired, want)
+	}
+
+	plain, actions := newTestPanel()
+	plain.Dispatch(wmCommand, cmdHideTrack)
+	plain.Dispatch(wmCommand, cmdUnhideTrack)
+	if len(actions.fired) != 0 {
+		t.Fatalf("commands fired without TrackHider: %v", actions.fired)
+	}
+}
+
 func TestBuildMenuRowIDsAreDistinct(t *testing.T) {
 	st := State{}
 	seen := map[uintptr]bool{}
