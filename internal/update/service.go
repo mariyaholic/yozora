@@ -44,6 +44,9 @@ type Service struct {
 	st       State
 	phase    string
 	err      string
+	dlBytes  int64
+	dlTotal  int64
+	attempt  uint64
 	since    time.Time // when the installer was launched
 	checking bool
 }
@@ -105,6 +108,14 @@ func (s *Service) state() State {
 	return s.st
 }
 
+// Wake asks the scheduler to recalculate when the next check is due.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
 var ErrCheckDisabled = errors.New("update checks are disabled in this build or configuration")
 
 // CheckNow asks GitHub once and remembers the answer. Only one check or install
@@ -130,16 +141,13 @@ func (s *Service) CheckNow(ctx context.Context) error {
 	if err == nil {
 		s.st.CheckedAt = now
 		s.st.Latest = latest
+		s.dismissErrorLocked()
 	}
 	if serr := saveState(s.statePath, s.st); serr != nil {
 		log.Printf("update: remember check: %v", serr)
 	}
 	s.mu.Unlock()
-	// Reuse the scheduler's timer for the new successful or failed attempt.
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.Wake()
 	if err != nil {
 		log.Printf("update: check failed: %v", err)
 	}
@@ -162,8 +170,11 @@ func (s *Service) availableLocked() (string, bool) {
 
 // InstallStatus is the install progress the panel shows.
 type InstallStatus struct {
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
+	State           string `json:"state"`
+	Error           string `json:"error,omitempty"`
+	DownloadedBytes int64  `json:"downloaded_bytes,omitempty"`
+	TotalBytes      int64  `json:"total_bytes,omitempty"`
+	Attempt         uint64 `json:"attempt,omitempty"`
 }
 
 // Status is the /api/update answer.
@@ -175,11 +186,14 @@ type Status struct {
 	Verification string        `json:"verification"`
 	CheckEnabled bool          `json:"check_enabled"`
 	Checking     bool          `json:"checking"`
+	CheckedAt    *time.Time    `json:"checked_at,omitempty"`
+	DevBuild     bool          `json:"dev_build,omitempty"`
 	Install      InstallStatus `json:"install"`
 }
 
 func (s *Service) Status() Status {
-	st := Status{Version: s.version, Verification: Mode(s.selfSignature()), CheckEnabled: s.Active() && s.enabled()}
+	active := s.Active()
+	st := Status{Version: s.version, Verification: Mode(s.selfSignature()), CheckEnabled: active && s.enabled(), DevBuild: !active}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	latest, ok := s.availableLocked()
@@ -188,8 +202,15 @@ func (s *Service) Status() Status {
 		st.Latest = latest
 		st.URL = ReleaseURL(latest)
 	}
-	st.Install = InstallStatus{State: s.phase, Error: s.err}
+	st.Install = InstallStatus{State: s.phase, Error: s.err, Attempt: s.attempt}
+	if s.phase == PhaseDownloading {
+		st.Install.DownloadedBytes = s.dlBytes
+		st.Install.TotalBytes = s.dlTotal
+	}
 	st.Checking = s.checking
+	if checkedAt := s.st.CheckedAt; !checkedAt.IsZero() {
+		st.CheckedAt = &checkedAt
+	}
 	// Setup normally ends this daemon within seconds. If it is still here long
 	// after the launch, the installer did not go through; allow another try.
 	if s.phase == PhaseInstalling && time.Since(s.since) > installGrace {
@@ -208,7 +229,37 @@ func (s *Service) selfSignature() Signature {
 func (s *Service) setPhase(phase, msg string) {
 	s.mu.Lock()
 	s.phase, s.err = phase, msg
+	if phase != PhaseDownloading {
+		s.dlBytes, s.dlTotal = 0, 0
+	}
 	s.mu.Unlock()
+}
+
+// DismissError clears the most recent install error.
+func (s *Service) DismissError() {
+	s.DismissErrorAttempt(0)
+}
+
+// DismissErrorAttempt clears the install error when attempt is zero or matches
+// the current install attempt. It reports whether the phase is no longer error.
+func (s *Service) DismissErrorAttempt(attempt uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.phase != PhaseError {
+		return true
+	}
+	if attempt != 0 && attempt != s.attempt {
+		return false
+	}
+	s.dismissErrorLocked()
+	return true
+}
+
+func (s *Service) dismissErrorLocked() {
+	if s.phase == PhaseError {
+		s.phase, s.err = PhaseIdle, ""
+		s.dlBytes, s.dlTotal = 0, 0
+	}
 }
 
 // begin claims the install slot for the version the last check found.
@@ -228,7 +279,9 @@ func (s *Service) begin() (string, error) {
 	if s.phase != PhaseIdle && s.phase != PhaseError {
 		return "", ErrBusy
 	}
+	s.attempt++
 	s.phase, s.err = PhaseDownloading, ""
+	s.dlBytes, s.dlTotal = 0, 0
 	return latest, nil
 }
 
@@ -267,7 +320,11 @@ func (s *Service) run(ctx context.Context, latest string) (err error) {
 		}
 	}()
 
-	dir, installer, sum, sums, err := s.dl.get(ctx, latest, func(p string) { s.setPhase(p, "") })
+	dir, installer, sum, sums, err := s.dl.get(ctx, latest, func(p string) { s.setPhase(p, "") }, func(downloaded, total int64) {
+		s.mu.Lock()
+		s.dlBytes, s.dlTotal = downloaded, total
+		s.mu.Unlock()
+	})
 	if err != nil {
 		return err
 	}

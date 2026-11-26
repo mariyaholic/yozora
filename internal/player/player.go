@@ -142,6 +142,17 @@ func IsHidden(t Track, rules []HiddenRule) bool {
 	return false
 }
 
+// MatchingHiddenRules returns the matching rules in their original order.
+func MatchingHiddenRules(t Track, rules []HiddenRule) []HiddenRule {
+	var matches []HiddenRule
+	for _, rule := range rules {
+		if rule.Matches(t) {
+			matches = append(matches, rule)
+		}
+	}
+	return matches
+}
+
 // globMatch matches s against a pattern whose only special character is "*".
 func globMatch(pattern, s string) bool {
 	parts := strings.Split(pattern, "*")

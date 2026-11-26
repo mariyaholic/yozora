@@ -203,6 +203,8 @@
   .update-note[data-state="error"] #update-text { color:var(--warn); }
   .update-note .btn, .update-note button { min-height:30px; }
   #update-dismiss { width:28px; padding:0; font-size:15px; }
+  .update-progress { flex:1 0 100%; height:5px; overflow:hidden; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--bg); }
+  .update-progress i { display:block; width:0; height:100%; background:var(--accent); }
 
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px 14px 12px; margin-top:12px; box-shadow:var(--panel-shadow); }
   fieldset { margin:0; padding:0; border:0; min-width:0; }
@@ -274,7 +276,13 @@
   #hidden-list li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 4px 4px 10px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--bg); font-size:12px; }
   #hidden-list li span { min-width:0; overflow-wrap:anywhere; }
   #hidden-list button { flex:none; min-height:28px; padding:2px 10px; }
-  #card-hidden { margin-bottom:10px; }
+  .hidden-rules { margin-bottom:10px; }
+  .hidden-add { display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px; }
+  #card-hidden:not([hidden]) + .hidden-add { margin-top:6px; }
+  .hidden-add > div { flex:1 1 100px; min-width:0; }
+  .hidden-add button { min-height:34px; }
+  #hidden-filter { margin:0 0 6px; }
+  .hidden-active { display:inline-block; margin-inline-start:6px; padding:0 4px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); color:var(--muted); font-size:11px; }
   .hide-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
   .hide-row button { min-height:30px; padding:3px 11px; }
   #hide-menu { display:inline-flex; flex-wrap:wrap; gap:8px; }
@@ -362,6 +370,7 @@
   .recent-text b { font-size:13px; font-weight:600; }
   .recent-text span { font-size:12px; color:var(--muted); }
   .recent-list time { flex:none; font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .recent-hide { flex:none; min-height:28px; padding:2px 8px; }
   #recent-status:empty { display:none; }
   .meta { color:var(--muted); font:12px/1.6 var(--font-label); white-space:pre-wrap; overflow-wrap:anywhere; padding:8px 2px 2px; }
   .made-by a { text-decoration:underline; text-underline-offset:2px; }
@@ -474,6 +483,8 @@
     .bar i { forced-color-adjust:none; background:Highlight; }
     .status[data-tone="pending"], .row-state[data-tone="good"] { color:Highlight; }
     .update-note { border-color:CanvasText; }
+    .update-progress { border-color:CanvasText; }
+    .update-progress i { forced-color-adjust:none; background:Highlight; }
     .update-note[data-state="error"] #update-text { color:CanvasText; font-weight:600; border-inline-start:3px solid CanvasText; padding-inline-start:6px; }
     .status[data-tone="error"], .err, .dependency-note, .preview-note.restored { color:CanvasText; font-weight:600; border-inline-start:3px solid CanvasText; padding-inline-start:6px; }
     .subtitle, .source-option small, .t, .made-by, #version-meta, .recent-list time { color:GrayText; }
@@ -484,7 +495,7 @@
     .checks li[data-state="busy"]::before { border-color:Highlight; }
     .checks li[data-state="problem"]::before { color:CanvasText; border-color:CanvasText; border-width:2px; }
     .hidden-mark { color:CanvasText; border-inline-start:3px solid CanvasText; padding-inline-start:6px; }
-    .cf-input, .cf-select, #hidden-list li { border-color:ButtonText; }
+    .cf-input, .cf-select, #hidden-list li, .hidden-active { border-color:ButtonText; }
     a { color:LinkText; }
   }
   /* Motion mode: "reduced" always stills the panel, "full" keeps motion even when Windows asks for less,
@@ -502,7 +513,7 @@
     </div>
     <button type="button" class="appearance-open" id="appearance-open" aria-haspopup="dialog" aria-controls="appearance" aria-label="Appearance" data-i18n-attr="aria-label:appearance"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5C21 6.5 17 3 12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7.2" r="1.3" fill="currentColor"/><circle cx="15.2" cy="7.6" r="1.3" fill="currentColor"/></svg><span data-i18n="appearance">Appearance</span></button>
   </header>
-  <p class="update-note" id="update-note" role="status" hidden><span id="update-text"></span><button type="button" id="update-now" data-i18n="update.now">Update now</button><a class="btn" id="update-notes" href="#" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">What’s new</a><button type="button" id="update-dismiss" aria-label="Dismiss" data-i18n-attr="aria-label:dismiss">×</button></p>
+  <p class="update-note" id="update-note" role="status" hidden><span id="update-text"></span><button type="button" id="update-now" data-i18n="update.now">Update now</button><a class="btn" id="update-notes" href="#" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">What’s new</a><button type="button" id="update-dismiss" aria-label="Dismiss" data-i18n-attr="aria-label:dismiss">×</button><span class="update-progress" id="update-progress" aria-hidden="true" hidden><i></i></span></p>
   <section class="panel setup" id="setup" aria-labelledby="setup-title" hidden>
     <div class="row-head">
       <h2 class="section-title" id="setup-title" data-i18n="setup.title">Get started</h2>
@@ -547,6 +558,7 @@
     <div id="buttons"></div>
     <div class="hide-row" id="hide-row" hidden>
       <span class="hidden-mark" id="hidden-mark" role="status" tabindex="-1" hidden data-i18n="hide.marked">Hidden from Discord</span>
+      <button type="button" id="unhide-current" hidden data-i18n="hide.show">Show on Discord</button>
       <button type="button" id="hide-open" aria-expanded="false" aria-controls="hide-menu" data-i18n="hide.open">Hide this track</button>
       <span id="hide-menu" hidden><button type="button" id="hide-song" data-i18n="hide.song">Hide this song</button><button type="button" id="hide-artist" data-i18n="hide.artist">Hide this artist</button></span>
       <p class="status" id="hide-status" role="status" aria-live="polite"></p>
@@ -616,16 +628,25 @@
         <div><label class="cf-label" for="cf-button_label" data-i18n="card.buttonLabel">Button label</label><input class="cf-input" id="cf-button_label" maxlength="32" autocomplete="off" spellcheck="false"></div>
         <label class="source-option" for="cf-spotify_search_fallback"><input type="checkbox" id="cf-spotify_search_fallback"><span data-i18n="card.spotifySearch">Link to a Spotify search when there is no track link</span></label>
       </div>
-      <div id="card-hidden" hidden>
-        <h2 class="source-subheading" data-i18n="hidden.title">Hidden from Discord</h2>
-        <ul id="hidden-list"></ul>
-      </div>
       <div class="save-row">
         <button type="submit" id="card-save" disabled data-i18n="sources.apply">Apply changes</button>
         <button type="button" id="card-discard" hidden data-i18n="sources.discard">Discard changes</button>
         <button type="button" id="card-reset" data-i18n="card.reset">Reset to defaults</button>
       </div>
     </fieldset>
+    <section class="hidden-rules" aria-labelledby="hidden-heading">
+      <h2 id="hidden-heading" class="source-subheading"><span data-i18n="hidden.title">Hidden from Discord</span> <span id="hidden-count">(0)</span></h2>
+      <div id="card-hidden" hidden>
+        <input class="cf-input" type="search" id="hidden-filter" aria-label="Filter rules" placeholder="Filter rules" data-i18n-attr="aria-label:hidden.filter placeholder:hidden.filter" autocomplete="off" hidden>
+        <ul id="hidden-list"></ul>
+      </div>
+      <div class="hidden-add">
+        <div><label class="cf-label" for="hidden-add-artist" data-i18n="hidden.fieldArtist">Artist</label><input class="cf-input" id="hidden-add-artist" maxlength="256" autocomplete="off" aria-describedby="hidden-hint"></div>
+        <div><label class="cf-label" for="hidden-add-title" data-i18n="hidden.fieldTitle">Title</label><input class="cf-input" id="hidden-add-title" maxlength="256" autocomplete="off" aria-describedby="hidden-hint"></div>
+        <button type="button" id="hidden-add-btn" disabled data-i18n="hidden.add">Add rule</button>
+      </div>
+      <p class="source-help" id="hidden-hint" data-i18n="hidden.hint">Use * to match any text.</p>
+    </section>
     <p id="card-status" class="status" role="status" aria-live="polite" data-i18n="card.loading">Loading the card settings…</p>
     <button type="button" id="card-retry" hidden data-i18n="card.retry">Retry loading</button>
   </form>
@@ -734,6 +755,7 @@ const strings = {
     "state.playing":"Playing", "state.paused":"Paused", "state.idle":"Idle", "state.last":"Last known activity", "state.unavailable":"Unavailable",
     "head.watching":"Watching {service}", "head.playing":"Playing {service}", "head.listening":"Listening to {service}", "head.player":"Media Player", "head.nothing":"Nothing playing", "det.ready":"Ready when you are",
     "note.problem":"Yozora hit a problem. See Diagnostics below.", "note.discord":"Discord isn’t open, so this isn’t on your profile yet.", "note.offline":"Can’t reach Yozora. Retrying…",
+    "note.pausedPlayback":"Hidden on Discord while playback is paused.", "note.classifying":"Checking browser tab before sharing…", "note.debouncing":"Waiting to share this track…",
     "preview.offline":"Preview unavailable", "preview.reconnect":"The panel will reconnect automatically.",
     "restored":"cadence.toml could not be read, so the previous settings were restored. Your edited file was saved as {file}.",
     "meta.line":"Discord: {discord} · Source: {source} · Artwork: {art} · Updates sent: {sends}", "meta.connected":"connected", "meta.notRunning":"not running", "meta.error":"Error: {error}", "meta.failed":"Could not refresh the preview: {error}",
@@ -756,6 +778,7 @@ const strings = {
     "spotify.off":"Not connected", "spotify.on":"Connected", "spotify.waiting":"Waiting for Spotify", "spotify.client":"Client ID", "spotify.placeholder":"From your Spotify developer app",
     "spotify.connect":"Connect", "spotify.redirect":"Redirect URI", "spotify.finish":"Finish signing in to Spotify in your browser.", "spotify.disconnect":"Disconnect", "spotify.clientShort":"Client {id}…",
     "spotify.silent":"Spotify isn’t answering: {error}", "spotify.notConnected":"Spotify wasn’t connected: {error}", "spotify.signInFailed":"Could not start Spotify sign-in: {error}", "spotify.changeFailed":"Could not change Spotify: {error}",
+    "spotify.cooldown":"Spotify rate-limited. Retrying in {seconds}s.",
     "spotify.invalid":"A client ID is 32 characters, 0-9 and a-f.", "spotify.copied":"Redirect URI copied.", "spotify.copyFailed":"Could not copy. Select the address instead.",
     "card.title":"Discord card", "card.details":"Top line", "card.state":"Second line", "card.large":"Image text", "card.small":"Icon text", "card.pausedDetails":"Top line when paused",
     "card.pausedMode":"When paused", "card.pausedShow":"Show the card", "card.pausedHide":"Hide the card",
@@ -771,11 +794,14 @@ const strings = {
     "card.sample":"Showing a sample track, since nothing is playing.", "card.pausedNote":"A paused track is not shown on Discord.", "card.trackHidden":"This track is hidden, so no card is shown on Discord.",
     "hidden.title":"Hidden from Discord", "hidden.artist":"Artist: {artist}", "hidden.titleOnly":"Song: {title}", "hidden.both":"{artist} · {title}", "hidden.remove":"Remove",
     "hidden.removeRule":"Stop hiding {rule}", "hidden.removed":"No longer hidden.", "hidden.removeFailed":"Could not remove the rule: {error}",
+    "hidden.fieldArtist":"Artist", "hidden.fieldTitle":"Title", "hidden.add":"Add rule", "hidden.hint":"Use * to match any text.", "hidden.added":"Rule added.", "hidden.addFailed":"Could not add the rule: {error}", "hidden.filter":"Filter rules", "hidden.matching":"Active",
     "hide.open":"Hide this track", "hide.song":"Hide this song", "hide.artist":"Hide this artist", "hide.marked":"Hidden from Discord", "hide.failed":"Could not hide it: {error}",
+    "hide.markedRules":"Hidden from Discord ({rules})", "hide.show":"Show on Discord", "hide.showFailed":"Could not show this track: {error}", "hide.noRules":"No matching rules were found.",
     "startup.label":"Startup and diagnostics", "startup.title":"Startup", "startup.autostart":"Start Yozora when I sign in to Windows", "diagnostics":"Diagnostics", "diagnostics.waiting":"Waiting for status…",
     "startup.readFailed":"Could not read startup setting: {error}", "startup.saving":"Saving startup setting…", "startup.on":"Yozora will start with Windows.", "startup.off":"Yozora will not start with Windows.", "startup.failed":"Could not change startup setting: {error}",
     "footer.before":"Made with love by ", "footer.after":"",
     "recent.title":"Recent", "recent.empty":"Nothing has been shown on Discord yet.", "recent.failed":"Could not load recent tracks: {error}", "recent.now":"just now",
+    "recent.hide":"Hide", "recent.hidden":"Hidden", "recent.hideTrack":"Hide {title}", "recent.hiddenTrack":"Hidden: {title}", "recent.hideFailed":"Could not hide the track: {error}",
     "diag.copy":"Copy report", "diag.report":"Diagnostics report", "diag.copied":"Report copied.", "diag.copyFailed":"Could not copy. Select the text below.", "diag.failed":"Could not build the report: {error}",
     "theme.title":"Theme", "theme.yozora":"Night sky", "theme.astra-light":"Astra light",
     "motion.title":"Motion", "motion.system":"Follow Windows", "motion.reduced":"Reduced", "motion.full":"Full",
@@ -783,6 +809,7 @@ const strings = {
     "language.title":"Language", "language.system":"Follow Windows", "language.system.hint":"Uses the Windows display language",
     "appearance.describe":"{theme} with {motion} motion", "appearance.theme":"{name} theme", "appearance.motion":"{name} motion", "appearance.language":"Language ({name})",
     "update.available":"Yozora {version} is available", "update.now":"Update now", "update.notes":"What’s new", "update.downloading":"Downloading Yozora {version}…", "update.verifying":"Checking the download…", "update.installing":"Installing Yozora {version}. Yozora restarts when it is done.", "update.failed":"Could not update: {error}", "update.retry":"Try again", "update.check":"Check for updates", "update.checking":"Checking for updates…", "update.current":"Yozora is up to date.", "update.found":"An update is available above.", "update.checkFailed":"Could not check for updates: {error}", "update.statusFailed":"Could not read update status: {error}", "update.disabled":"Update checks are disabled or unavailable in this build.",
+    "update.devBuild":"Development builds skip update checks.", "update.lastChecked":"Last checked {time}.", "update.downloadProgress":"{message} ({downloaded} / {total} MB · {percent})", "update.downloadBytes":"{message} ({downloaded} MB)",
     "field.theme":"theme", "field.motion":"motion", "field.language":"language",
     "appearance.readFailed":"Could not confirm the saved appearance: {error}. Showing {appearance}.", "appearance.saving":"Saving {label}…", "appearance.saved":"{label} saved.",
     "appearance.saveFailed":"Could not save the {field}: {error}. Kept {appearance}.",
@@ -806,6 +833,7 @@ const strings = {
     "state.playing":"再生中", "state.paused":"一時停止", "state.idle":"待機中", "state.last":"最後の状態", "state.unavailable":"接続なし",
     "head.watching":"{service} を視聴中", "head.playing":"{service} をプレイ中", "head.listening":"{service} で再生中", "head.player":"メディアプレーヤー", "head.nothing":"再生していません", "det.ready":"再生を待っています",
     "note.problem":"Yozora で問題が発生しました。下の診断情報をご確認ください。", "note.discord":"Discord が起動していないため、まだプロフィールに表示されていません。", "note.offline":"Yozora に接続できません。再試行しています…",
+    "note.pausedPlayback":"再生中に一時停止すると、Discord では非表示になります。", "note.classifying":"共有する前にブラウザーのタブを確認しています…", "note.debouncing":"このトラックの共有を待機しています…",
     "preview.offline":"プレビューを表示できません", "preview.reconnect":"自動的に再接続します。",
     "restored":"cadence.toml を読み込めなかったため、前回の設定に戻しました。編集したファイルは {file} として残してあります。",
     "meta.line":"Discord: {discord} · ソース: {source} · アートワーク: {art} · 送信回数: {sends}", "meta.connected":"接続済み", "meta.notRunning":"未起動", "meta.error":"エラー: {error}", "meta.failed":"プレビューを更新できませんでした: {error}",
@@ -813,7 +841,7 @@ const strings = {
     "sources.title":"ソースと優先順位", "sources.help":"再生中のソースのうち、いちばん上のものが表示されます。つまみをドラッグするか矢印で並べ替えて、適用してください。", "sources.order":"ソースの優先順位",
     "source.spotify.note":"デスクトップアプリ", "source.spotifyapi.note":"設定済みの場合", "source.browser":"ブラウザーのメディア・動画", "source.generic":"その他のメディアプレーヤー",
     "source.youtube.note":"動画のサムネイル", "source.twitch.note":"配信のプレビュー", "source.tabs":"バックグラウンドの Edge タブ", "source.tabs.note":"YouTube・バックグラウンドで検出",
-    "label.spotify":"Spotify（デスクトップ）", "label.spotifyapi":"Spotify（Web API）", "label.browser":"ブラウザーのメディア・動画", "label.generic":"その他のメディアプレーヤー",
+    "label.applemusic":"Apple Music", "label.spotify":"Spotify（デスクトップ）", "label.spotifyapi":"Spotify（Web API）", "label.youtubemusic":"YouTube Music", "label.browser":"ブラウザーのメディア・動画", "label.generic":"その他のメディアプレーヤー",
     "sources.video":"動画サイト", "sources.dependency":"動画サイトを使うには「ブラウザーのメディア・動画」をオンにしてください。",
     "detect.title":"動画の検出について",
     "detect.p1":"Yozora は Edge や Chrome のウィンドウタイトルを再生中の動画と照合します（「… - YouTube」「チャンネル - Twitch」）。一致するウィンドウがひとつだけで、そのサイトがオンのときは、Windows UI オートメーションでアドレスバーを読み取り、動画 ID またはチャンネル名だけを残します。ブラウザーのそれ以外の情報は保持しません。",
@@ -828,6 +856,7 @@ const strings = {
     "spotify.off":"未接続", "spotify.on":"接続済み", "spotify.waiting":"Spotify を待機中", "spotify.client":"クライアント ID", "spotify.placeholder":"Spotify の開発者アプリから取得",
     "spotify.connect":"接続", "spotify.redirect":"リダイレクト URI", "spotify.finish":"ブラウザーで Spotify へのサインインを完了してください。", "spotify.disconnect":"接続を解除", "spotify.clientShort":"クライアント {id}…",
     "spotify.silent":"Spotify から応答がありません: {error}", "spotify.notConnected":"Spotify に接続できませんでした: {error}", "spotify.signInFailed":"Spotify のサインインを開始できませんでした: {error}", "spotify.changeFailed":"Spotify の設定を変更できませんでした: {error}",
+    "spotify.cooldown":"Spotify のリクエスト制限に達しました。{seconds} 秒後に再試行します。",
     "spotify.invalid":"クライアント ID は 0〜9 と a〜f の 32 文字です。", "spotify.copied":"リダイレクト URI をコピーしました。", "spotify.copyFailed":"コピーできませんでした。アドレスを選択してコピーしてください。",
     "card.title":"Discord のカード", "card.details":"1行目", "card.state":"2行目", "card.large":"画像のテキスト", "card.small":"アイコンのテキスト", "card.pausedDetails":"一時停止中の1行目",
     "card.pausedMode":"一時停止中", "card.pausedShow":"カードを表示", "card.pausedHide":"カードを隠す",
@@ -843,11 +872,14 @@ const strings = {
     "card.sample":"再生中の曲がないため、サンプルの曲で表示しています。", "card.pausedNote":"一時停止中の曲は Discord に表示されません。", "card.trackHidden":"この曲は非表示のため、Discord にカードは表示されません。",
     "hidden.title":"Discord に表示しない曲", "hidden.artist":"アーティスト: {artist}", "hidden.titleOnly":"曲名: {title}", "hidden.both":"{artist} · {title}", "hidden.remove":"削除",
     "hidden.removeRule":"{rule} の非表示をやめる", "hidden.removed":"非表示をやめました。", "hidden.removeFailed":"ルールを削除できませんでした: {error}",
+    "hidden.fieldArtist":"アーティスト", "hidden.fieldTitle":"曲名", "hidden.add":"ルールを追加", "hidden.hint":"* は任意の文字列に一致します。", "hidden.added":"ルールを追加しました。", "hidden.addFailed":"ルールを追加できませんでした: {error}", "hidden.filter":"ルールを絞り込む", "hidden.matching":"適用中",
     "hide.open":"この曲を非表示", "hide.song":"この曲を隠す", "hide.artist":"このアーティストを隠す", "hide.marked":"Discord には表示されません", "hide.failed":"非表示にできませんでした: {error}",
+    "hide.markedRules":"Discord には表示されません（{rules}）", "hide.show":"Discord に表示", "hide.showFailed":"この曲を表示できませんでした: {error}", "hide.noRules":"一致するルールが見つかりませんでした。",
     "startup.label":"起動と診断", "startup.title":"起動", "startup.autostart":"Windows へのサインイン時に Yozora を起動", "diagnostics":"診断情報", "diagnostics.waiting":"状態を取得中…",
     "startup.readFailed":"起動設定を読み込めませんでした: {error}", "startup.saving":"起動設定を保存中…", "startup.on":"Windows の起動時に Yozora を開始します。", "startup.off":"Windows の起動時に Yozora を開始しません。", "startup.failed":"起動設定を変更できませんでした: {error}",
     "footer.before":"", "footer.after":" が心を込めて作りました",
     "recent.title":"最近の再生", "recent.empty":"まだ Discord に表示したトラックはありません。", "recent.failed":"最近のトラックを読み込めませんでした: {error}", "recent.now":"たった今",
+    "recent.hide":"非表示", "recent.hidden":"非表示済み", "recent.hideTrack":"{title} を非表示にする", "recent.hiddenTrack":"{title} は非表示です", "recent.hideFailed":"このトラックを非表示にできませんでした: {error}",
     "diag.copy":"レポートをコピー", "diag.report":"診断レポート", "diag.copied":"レポートをコピーしました。", "diag.copyFailed":"コピーできませんでした。下のテキストを選択してコピーしてください。", "diag.failed":"レポートを作成できませんでした: {error}",
     "theme.title":"テーマ", "theme.yozora":"夜空", "theme.astra-light":"Astra ライト",
     "motion.title":"アニメーション", "motion.system":"Windows に従う", "motion.reduced":"減らす", "motion.full":"すべて",
@@ -855,6 +887,7 @@ const strings = {
     "language.title":"言語", "language.system":"Windows に従う", "language.system.hint":"Windows の表示言語に従います",
     "appearance.describe":"{theme}・アニメーション「{motion}」", "appearance.theme":"テーマ「{name}」", "appearance.motion":"アニメーション「{name}」", "appearance.language":"言語（{name}）",
     "update.available":"Yozora {version} を利用できます", "update.now":"今すぐ更新", "update.notes":"更新内容", "update.downloading":"Yozora {version} をダウンロードしています…", "update.verifying":"ダウンロードを確認しています…", "update.installing":"Yozora {version} をインストールしています。完了すると Yozora は自動で起動し直します。", "update.failed":"更新できませんでした: {error}", "update.retry":"もう一度試す", "update.check":"更新を確認", "update.checking":"更新を確認しています…", "update.current":"Yozora は最新です。", "update.found":"上に更新が表示されています。", "update.checkFailed":"更新を確認できませんでした: {error}", "update.statusFailed":"更新状況を読み込めませんでした: {error}", "update.disabled":"このビルドまたは設定では更新の確認を利用できません。",
+    "update.devBuild":"開発ビルドでは更新を確認しません。", "update.lastChecked":"前回の確認は{time}です。", "update.downloadProgress":"{message}（{downloaded} / {total} MB · {percent}）", "update.downloadBytes":"{message}（{downloaded} MB）",
     "field.theme":"テーマ", "field.motion":"アニメーション", "field.language":"言語",
     "appearance.readFailed":"保存済みの外観を確認できませんでした: {error}。{appearance}で表示しています。", "appearance.saving":"{label}を保存中…", "appearance.saved":"{label}を保存しました。",
     "appearance.saveFailed":"{field}を保存できませんでした: {error}。{appearance}のままです。",
@@ -1512,8 +1545,10 @@ function updateSpotify(sp) {
   updateStatus(document.getElementById("spotify-client"), sp.client_id ? t("spotify.clientShort", {id:sp.client_id.slice(0, 6)}) : "");
   if (!spotifyInput.value && document.activeElement !== spotifyInput && sp.client_id) spotifyInput.value = sp.client_id;
   if (spotifyBusy) return;
-  if (sp.error) spotifyMessage(t(sp.connected ? "spotify.silent" : "spotify.notConnected", {error:sp.error}), "error");
-  else if (spotifyStatus.dataset.tone === "error") spotifyMessage("");
+  const seconds = Math.ceil((Date.parse(sp.retry_after) - Date.now()) / 1000);
+  if (seconds > 0) spotifyMessage(t("spotify.cooldown", {seconds}), "pending");
+  else if (sp.error) spotifyMessage(t(sp.connected ? "spotify.silent" : "spotify.notConnected", {error:sp.error}), "error");
+  else if (["error", "pending"].includes(spotifyStatus.dataset.tone)) spotifyMessage("");
 }
 async function spotifyCall(body) {
   spotifyBusy = true;
@@ -1594,14 +1629,16 @@ document.getElementById("restored-dismiss").addEventListener("click", () => {
   try { localStorage.setItem("yozora.restored-dismissed", restoredAt); } catch {}
   restoredNote.hidden = true;
 });
-// An update the user has not dismissed gets one line at the top. Only Update now installs;
-// the line is dismissed per version, and progress and errors replace its buttons.
+// The panel remembers dismissals by release version and polls each second during an install.
 const updateNote = document.getElementById("update-note");
 const updateText = document.getElementById("update-text");
+const updateProgress = document.getElementById("update-progress");
 const updateNow = document.getElementById("update-now");
 const updateNotes = document.getElementById("update-notes");
+const updateDismiss = document.getElementById("update-dismiss");
 const updateCheck = document.getElementById("update-check");
 const updateCheckStatus = document.getElementById("update-check-status");
+const updateURL = action => `/api/update${action ? "/" + action : ""}?t=${encodeURIComponent(token)}`;
 let updateTicks = 60;
 let updateBusy = false;
 let updateInfo = null;
@@ -1609,6 +1646,7 @@ let updateLoadError = "";
 let updateRequest = 0;
 let checkingUpdate = false;
 let installingUpdate = false;
+let dismissingUpdate = false;
 let checkResult = null;
 let dismissedUpdate = "";
 try { dismissedUpdate = localStorage.getItem("yozora.update-dismissed") || ""; } catch {}
@@ -1617,29 +1655,62 @@ function renderUpdate() {
   const phase = u?.install?.state || "idle";
   const working = phase === "downloading" || phase === "verifying" || phase === "installing";
   const failed = phase === "error";
-  updateCheck.disabled = (u ? !u.check_enabled : !updateLoadError) || checkingUpdate || installingUpdate || u?.checking || working;
-  updateCheckStatus.dataset.tone = checkResult?.key === "update.checkFailed" || updateLoadError ? "error" : "";
-  updateStatus(updateCheckStatus, checkingUpdate || u?.checking ? t("update.checking") : checkResult?.key === "update.checkFailed" ? t(checkResult.key, {error:checkResult.error}) : updateLoadError ? t("update.statusFailed", {error:updateLoadError}) : u && !u.check_enabled ? t("update.disabled") : checkResult ? t(checkResult.key) : "");
-  const show = Boolean(u?.available) && (working || failed || u.latest !== dismissedUpdate);
+  const checking = checkingUpdate || Boolean(u?.checking);
+  const busy = checking || installingUpdate || dismissingUpdate || working;
+  updateCheck.disabled = busy || (u ? u.dev_build || !u.check_enabled : !updateLoadError);
+  updateDismiss.disabled = busy;
+  let status = "";
+  let tone = "";
+  if (checkingUpdate) status = t("update.checking");
+  else if (updateLoadError) {
+    status = t("update.statusFailed", {error:updateLoadError});
+    tone = "error";
+  } else if (checking) status = t("update.checking");
+  else if (checkResult?.key === "update.checkFailed") {
+    status = t(checkResult.key, {error:checkResult.error});
+    tone = "error";
+  } else if (u?.dev_build) status = t("update.devBuild");
+  else if (u && !u.check_enabled) status = t("update.disabled");
+  else if (checkResult) status = t(checkResult.key);
+  else if (!busy && phase === "idle" && u?.checked_at) status = t("update.lastChecked", {time:relativeTime(u.checked_at)});
+  updateCheckStatus.dataset.tone = tone;
+  updateStatus(updateCheckStatus, status);
+  const show = Boolean(u?.available) && (working || u.latest !== dismissedUpdate);
   updateNote.hidden = !show;
+  const total = u?.install?.total_bytes;
+  const hasTotal = Number.isFinite(total) && total > 0;
+  updateProgress.hidden = !(show && phase === "downloading" && hasTotal);
   if (!show) return;
   updateNote.dataset.state = failed ? "error" : working ? "working" : "available";
   const keys = {downloading:"update.downloading", verifying:"update.verifying", installing:"update.installing"};
-  setText(updateText, failed ? t("update.failed", {error:u.install.error || ""}) : working ? t(keys[phase], {version:u.latest}) : t("update.available", {version:u.latest}));
+  let message = failed ? t("update.failed", {error:u.install.error || ""}) : t(keys[phase] || "update.available", {version:u.latest});
+  const bytes = u.install?.downloaded_bytes;
+  if (phase === "downloading" && (hasTotal || bytes > 0)) {
+    const downloaded = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
+    const mb = new Intl.NumberFormat(lang, {minimumFractionDigits:1, maximumFractionDigits:1});
+    const amount = mb.format(downloaded / 1e6);
+    if (hasTotal) {
+      const fraction = Math.min(1, downloaded / total);
+      updateProgress.firstElementChild.style.width = `${fraction * 100}%`;
+      const percent = new Intl.NumberFormat(lang, {style:"percent"}).format(fraction);
+      message = t("update.downloadProgress", {message, downloaded:amount, total:mb.format(total / 1e6), percent});
+    } else message = t("update.downloadBytes", {message, downloaded:amount});
+  }
+  updateStatus(updateText, message);
   updateNow.hidden = working;
   setKey(updateNow, failed ? "update.retry" : "update.now");
-  updateNow.disabled = checkingUpdate || installingUpdate || Boolean(u?.checking);
+  updateNow.disabled = busy;
   const href = /^https:\/\/github\.com\/mariyaholic\/yozora\//.test(u.url || "") ? u.url : "";
   updateNotes.hidden = !href || working;
   if (href) updateNotes.href = href;
-  document.getElementById("update-dismiss").hidden = working;
+  updateDismiss.hidden = working;
 }
 async function pollUpdate() {
-  if (updateBusy || checkingUpdate || installingUpdate) return;
+  if (updateBusy || checkingUpdate || installingUpdate || dismissingUpdate) return;
   updateBusy = true;
   const request = updateRequest;
   try {
-    const r = await fetch(`/api/update?t=${encodeURIComponent(token)}`, {cache:"no-store"});
+    const r = await fetch(updateURL(), {cache:"no-store"});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const info = await r.json();
     if (request === updateRequest) {
@@ -1661,14 +1732,18 @@ function updateTick() {
 document.addEventListener("yozora-language", renderUpdate);
 updateCheck.addEventListener("click", async () => {
   if (updateCheck.disabled) return;
-  ++updateRequest;
+  const request = ++updateRequest;
   checkingUpdate = true;
   checkResult = null;
+  updateLoadError = "";
   renderUpdate();
   try {
-    const r = await fetch(`/api/update/check?t=${encodeURIComponent(token)}`, {method:"POST"});
+    const r = await fetch(updateURL("check"), {method:"POST"});
+    if (request !== updateRequest) return;
     if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
-    updateInfo = await r.json();
+    const info = await r.json();
+    if (request !== updateRequest) return;
+    updateInfo = info;
     updateLoadError = "";
     if (updateInfo.available) {
       dismissedUpdate = "";
@@ -1676,6 +1751,7 @@ updateCheck.addEventListener("click", async () => {
     }
     checkResult = {key:updateInfo.available ? "update.found" : "update.current"};
   } catch (e) {
+    if (request !== updateRequest) return;
     checkResult = {key:"update.checkFailed", error:String(e.message || e)};
   } finally {
     checkingUpdate = false;
@@ -1684,24 +1760,63 @@ updateCheck.addEventListener("click", async () => {
 });
 updateNow.addEventListener("click", async () => {
   if (updateNow.disabled) return;
-  ++updateRequest;
+  const request = ++updateRequest;
   installingUpdate = true;
   renderUpdate();
   try {
-    const r = await fetch(`/api/update/install?t=${encodeURIComponent(token)}`, {method:"POST"});
+    const r = await fetch(updateURL("install"), {method:"POST"});
+    if (request !== updateRequest) return;
     if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
-    updateInfo = await r.json();
+    const info = await r.json();
+    if (request !== updateRequest) return;
+    updateInfo = info;
+    updateLoadError = "";
   } catch (e) {
-    updateInfo = {...updateInfo, install:{state:"error", error:String(e.message || e)}};
+    if (request !== updateRequest) return;
+    updateInfo = {...updateInfo, install:{state:"error", error:String(e.message || e), local:true}};
+  } finally {
+    installingUpdate = false;
+    renderUpdate();
   }
-  installingUpdate = false;
-  renderUpdate();
 });
-document.getElementById("update-dismiss").addEventListener("click", () => {
-  dismissedUpdate = updateInfo?.latest || "";
-  if (checkResult?.key === "update.found") checkResult = null;
-  try { localStorage.setItem("yozora.update-dismissed", dismissedUpdate); } catch {}
-  renderUpdate();
+updateDismiss.addEventListener("click", async () => {
+  if (updateDismiss.disabled) return;
+  const request = ++updateRequest;
+  const targetVersion = updateInfo?.latest || "";
+  const attempt = Number(updateInfo?.install?.attempt) || 0;
+  try {
+    if (updateInfo?.install?.state === "error") {
+      if (updateInfo.install.local) {
+        updateInfo = {...updateInfo, install:{state:"idle"}};
+        updateLoadError = "";
+      } else {
+        dismissingUpdate = true;
+        renderUpdate();
+        const info = await withRequestDeadline(async signal => {
+          const r = await fetch(updateURL("dismiss"), {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({attempt}), signal});
+          if (request !== updateRequest) return;
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        });
+        if (request !== updateRequest) return;
+        updateInfo = info;
+        if (info?.install?.state === "error") throw new Error(info.install.error || "HTTP 409");
+        updateLoadError = "";
+      }
+    }
+    if (targetVersion) {
+      dismissedUpdate = targetVersion;
+      try { localStorage.setItem("yozora.update-dismissed", targetVersion); } catch {}
+    }
+    if (checkResult?.key === "update.found") checkResult = null;
+  } catch (e) {
+    if (request !== updateRequest) return;
+    checkResult = null;
+    updateLoadError = String(e.message || e);
+  } finally {
+    dismissingUpdate = false;
+    renderUpdate();
+  }
 });
 function updateStatus(element, text) {
   // Dynamic text owns the element from here on; a language switch must not reset it to its placeholder.
@@ -1777,8 +1892,7 @@ pauseChoices.addEventListener("keydown", e => { if (e.key === "Escape") { showPa
 document.getElementById("pause-hour").addEventListener("click", () => setPause({action:"pause", minutes:60}));
 document.getElementById("pause-open-ended").addEventListener("click", () => setPause({action:"pause"}));
 document.getElementById("pause-resume").addEventListener("click", () => setPause({action:"resume"}));
-// Discord card: the TOML-only presence, button and template settings, with a preview rendered by the
-// same template engine the card is sent with. Hidden rules sit beside it; they save one at a time.
+// The server uses the card template engine for both the preview and Discord.
 const cardFieldIds = ["paused_mode", "type", "status_display", "buttons_enabled", "button_label", "spotify_search_fallback", "details", "state", "large_text", "small_text", "paused_details"];
 const cardTextIds = ["details", "state", "large_text", "small_text", "paused_details"];
 const cardFields = document.getElementById("card-fields");
@@ -1790,11 +1904,18 @@ const cardNote = document.getElementById("card-note");
 const cardURL = `/api/card?t=${encodeURIComponent(token)}`;
 const cardPreviewURL = `/api/card/preview?t=${encodeURIComponent(token)}`;
 const hiddenURL = `/api/hidden?t=${encodeURIComponent(token)}`;
+const hiddenList = document.getElementById("hidden-list");
+const hiddenFilter = document.getElementById("hidden-filter");
+const hiddenArtist = document.getElementById("hidden-add-artist");
+const hiddenTitle = document.getElementById("hidden-add-title");
+const hiddenAdd = document.getElementById("hidden-add-btn");
 let savedCard = null;
 let cardDefaults = null;
 let cardPresets = [];
 let cardInvalid = false;
 let hiddenRules = [];
+let hiddenRevision = 0;
+let hiddenRequests = Promise.resolve();
 let cardPreviewTimer = 0;
 let cardPreviewSeq = 0;
 let previewInfo = {sample: false, playing: true, hidden: false};
@@ -1865,42 +1986,156 @@ function schedulePreview() {
   clearTimeout(cardPreviewTimer);
   cardPreviewTimer = setTimeout(previewCard, 200);
 }
+function hiddenRuleLabel(rule) {
+  return t(rule.artist && rule.title ? "hidden.both" : rule.artist ? "hidden.artist" : "hidden.titleOnly", rule);
+}
+const trimHiddenText = value => (value || "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+// Fold per code point to match Go strings.ToLower (e.g. Greek sigma and dotted I).
+const foldHiddenText = value => [...trimHiddenText(String(value || ""))].map(ch => ch === "\u0130" ? "i" : ch.toLowerCase()).join("");
+const hiddenRuleKey = rule => JSON.stringify([foldHiddenText(rule.artist), foldHiddenText(rule.title)]);
+const usableHiddenRule = rule => [rule.artist, rule.title].some(value => /[^*\t ]/.test(trimHiddenText(value)));
+function hiddenFieldMatches(pattern, value) {
+  pattern = foldHiddenText(pattern);
+  if (!pattern) return true;
+  value = foldHiddenText(value);
+  const parts = pattern.split("*");
+  if (parts.length === 1) return pattern === value;
+  if (!value.startsWith(parts[0])) return false;
+  let offset = parts[0].length;
+  for (const part of parts.slice(1, -1)) {
+    const index = value.indexOf(part, offset);
+    if (index < 0) return false;
+    offset = index + part.length;
+  }
+  return value.slice(offset).endsWith(parts.at(-1));
+}
+function hiddenRuleMatchesTrack(rule, track) {
+  return usableHiddenRule(rule) && hiddenFieldMatches(rule.artist, track.artist) && hiddenFieldMatches(rule.title, track.title);
+}
+function matchingHiddenRules(track) {
+  if (!track) return [];
+  if (track.matches.length) return track.matches;
+  return hiddenRules.filter(rule => hiddenRuleMatchesTrack(rule, track));
+}
+function markMatchingRules() {
+  const keys = new Set(matchingHiddenRules(hideTrack).map(hiddenRuleKey));
+  for (const item of hiddenList.children) {
+    const matching = keys.has(item.dataset.ruleKey);
+    if (matching) item.dataset.matching = "true";
+    else delete item.dataset.matching;
+    item.querySelector(".hidden-active").hidden = !matching;
+  }
+}
+function filterHidden() {
+  const query = hiddenFilter.hidden ? "" : hiddenFilter.value.trim().toLowerCase();
+  for (const item of hiddenList.children) item.hidden = !item.dataset.search.includes(query);
+}
 function renderHidden(rules) {
   hiddenRules = rules || [];
-  const list = document.getElementById("hidden-list");
-  list.replaceChildren();
+  const focused = hiddenList.contains(document.activeElement) ? document.activeElement.closest("li")?.dataset.ruleKey : null;
+  hiddenList.replaceChildren();
   for (const rule of hiddenRules) {
-    const label = rule.artist && rule.title ? t("hidden.both", rule) : rule.artist ? t("hidden.artist", rule) : t("hidden.titleOnly", rule);
+    const label = hiddenRuleLabel(rule);
     const item = document.createElement("li");
+    item.dataset.ruleKey = hiddenRuleKey(rule);
+    item.dataset.search = label.toLowerCase();
     const text = document.createElement("span");
     text.textContent = label;
+    const badge = document.createElement("span");
+    badge.className = "hidden-active";
+    badge.textContent = t("hidden.matching");
+    text.append(badge);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = t("hidden.remove");
     remove.setAttribute("aria-label", t("hidden.removeRule", {rule:label}));
     remove.addEventListener("click", () => removeHidden(rule, item));
     item.append(text, remove);
-    list.appendChild(item);
+    hiddenList.appendChild(item);
   }
   document.getElementById("card-hidden").hidden = hiddenRules.length === 0;
+  document.getElementById("hidden-count").textContent = `(${hiddenRules.length})`;
+  hiddenFilter.hidden = hiddenRules.length <= 5;
+  if (hiddenFilter.hidden) hiddenFilter.value = "";
+  filterHidden();
+  markMatchingRules();
+  syncRecentHideButtons();
+  if (focused) [...hiddenList.children].find(item => !item.hidden && item.dataset.ruleKey === focused)?.lastElementChild.focus();
 }
-async function hiddenCall(body) {
-  const r = await fetch(hiddenURL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
-  if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
-  return (await r.json()).hidden;
+function hiddenCall(body) {
+  const request = hiddenRequests.then(async () => {
+    const rules = await withRequestDeadline(async signal => {
+      const r = await fetch(hiddenURL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body), signal});
+      if (!r.ok) throw new Error(await responseError(r));
+      return (await r.json()).hidden;
+    });
+    ++hiddenRevision;
+    renderHidden(rules);
+    if (hideTrack) {
+      const liveMatches = hiddenRules.filter(rule => hiddenRuleMatchesTrack(rule, hideTrack));
+      syncTrackHiddenUI(liveMatches.length > 0, liveMatches);
+    }
+  });
+  hiddenRequests = request.catch(() => {});
+  return request;
 }
 async function removeHidden(rule, item) {
-  const index = [...item.parentElement.children].indexOf(item);
+  const visible = () => [...hiddenList.children].filter(row => !row.hidden);
+  const index = visible().indexOf(item);
+  const button = item.lastElementChild;
+  button.disabled = true;
   try {
-    renderHidden(await hiddenCall({remove:rule}));
+    await hiddenCall({remove:rule});
     cardMessage(t("hidden.removed"));
-    const list = document.getElementById("hidden-list");
-    (list.children[Math.min(index, list.children.length - 1)]?.querySelector("button") || cardEl("details")).focus();
+    if (document.activeElement === document.body) {
+      const rows = visible();
+      const next = rows[Math.min(index, rows.length - 1)]?.lastElementChild || (hiddenFilter.hidden ? cardEl("details") : hiddenFilter);
+      next.focus();
+    }
     refreshSoon();
-  } catch (e) { cardMessage(t("hidden.removeFailed", {error:e.message}), "error"); }
+  } catch (e) {
+    button.disabled = false;
+    if (document.activeElement === document.body) button.focus();
+    cardMessage(t("hidden.removeFailed", {error:e.message}), "error");
+  }
 }
+const manualHiddenRule = () => ({artist:trimHiddenText(hiddenArtist.value), title:trimHiddenText(hiddenTitle.value)});
+function syncHiddenAdd() {
+  hiddenAdd.disabled = hiddenArtist.disabled || !usableHiddenRule(manualHiddenRule());
+}
+for (const input of [hiddenArtist, hiddenTitle, hiddenFilter]) {
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    if (input !== hiddenFilter) hiddenAdd.click();
+  });
+}
+hiddenFilter.addEventListener("input", filterHidden);
+hiddenArtist.addEventListener("input", syncHiddenAdd);
+hiddenTitle.addEventListener("input", syncHiddenAdd);
+hiddenAdd.addEventListener("click", async () => {
+  if (hiddenAdd.disabled) return;
+  const rule = manualHiddenRule();
+  hiddenArtist.disabled = hiddenTitle.disabled = true;
+  syncHiddenAdd();
+  let focus = hiddenArtist;
+  try {
+    await hiddenCall({add:rule});
+    hiddenArtist.value = hiddenTitle.value = "";
+    cardMessage(t("hidden.added"));
+    refreshSoon();
+  } catch (e) {
+    focus = hiddenAdd;
+    cardMessage(t("hidden.addFailed", {error:e.message}), "error");
+  } finally {
+    hiddenArtist.disabled = hiddenTitle.disabled = false;
+    syncHiddenAdd();
+    if (document.activeElement === document.body) focus.focus();
+  }
+});
 async function loadCard() {
   const retrying = !cardRetry.hidden;
+  const hiddenAtStart = hiddenRevision;
   cardRetry.hidden = true;
   cardMessage(t("card.loading"));
   try {
@@ -1916,7 +2151,7 @@ async function loadCard() {
     }
     document.getElementById("preset-load").disabled = true;
     showCard(data.card);
-    renderHidden(data.hidden);
+    if (hiddenRevision === hiddenAtStart) renderHidden(data.hidden);
     savedCard = JSON.stringify(currentCard());
     cardFields.disabled = false;
     cardInvalid = false;
@@ -1959,6 +2194,7 @@ document.getElementById("card-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (cardFields.disabled || cardSave.disabled) return;
   const card = currentCard();
+  const hiddenAtStart = hiddenRevision;
   cardFields.disabled = true;
   setKey(cardSave, "saving");
   cardMessage(t("card.saving"));
@@ -1967,7 +2203,7 @@ document.getElementById("card-form").addEventListener("submit", async event => {
     if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
     const data = await r.json();
     showCard(data.card);
-    renderHidden(data.hidden);
+    if (hiddenRevision === hiddenAtStart) renderHidden(data.hidden);
     savedCard = JSON.stringify(currentCard());
     updateCardDirty(t("card.saved"));
     previewCard();
@@ -2002,30 +2238,71 @@ const hideRow = document.getElementById("hide-row");
 const hideOpen = document.getElementById("hide-open");
 const hideMenu = document.getElementById("hide-menu");
 const hideMark = document.getElementById("hidden-mark");
+const unhideCurrent = document.getElementById("unhide-current");
 const hideStatus = document.getElementById("hide-status");
 let hideTrack = null;
+let hideMarkLanguage = "";
+let updatingTrackVisibility = false;
 let cardTrackKey = null;
+let lastHiddenState = null;
 function closeHideMenu() {
   hideMenu.hidden = true;
   hideOpen.setAttribute("aria-expanded", "false");
 }
-function updateCardTrack(s) {
-  const hasTrack = Boolean(s.title);
-  hideTrack = hasTrack ? {artist:s.artist || "", title:s.title} : null;
-  hideRow.hidden = !hasTrack;
-  const hidden = hasTrack && s.hidden === true;
+function syncTrackHiddenUI(hidden, matches) {
+  const hasTrack = Boolean(hideTrack);
+  const matchesKey = JSON.stringify(matches);
+  const matchesChanged = !hideTrack || matchesKey !== hideTrack.matchesKey;
+  if (hideTrack) {
+    hideTrack.matches = matches;
+    hideTrack.matchesKey = matchesKey;
+  }
   hideMark.hidden = !hidden;
+  unhideCurrent.hidden = !hidden;
   hideOpen.hidden = hidden;
   if (hidden || !hasTrack) closeHideMenu();
+  if (hidden !== lastHiddenState) hideMessage("");
+  lastHiddenState = hidden;
+  if (hidden && matches.length) {
+    if (matchesChanged || hideMark.dataset.i18n || hideMarkLanguage !== lang) {
+      const rules = new Intl.ListFormat(lang).format(matches.map(hiddenRuleLabel));
+      updateStatus(hideMark, t("hide.markedRules", {rules}));
+      hideMarkLanguage = lang;
+    }
+  } else if (hideMark.dataset.i18n !== "hide.marked") setKey(hideMark, "hide.marked");
+  markMatchingRules();
+}
+function updateCardTrack(s, trackKey, stateHiddenRev = hiddenRevision) {
+  const hasTrack = Boolean(trackKey);
+  const staleHidden = stateHiddenRev !== hiddenRevision;
+  const trackChanged = trackKey !== (hideTrack?.key || "");
+  if (trackChanged) hideMessage("");
+  const prevMatches = hideTrack?.matches || [];
+  const prevMatchesKey = hideTrack?.matchesKey || "[]";
+  hideTrack = hasTrack ? {artist:s.artist || "", title:s.title, key:trackKey, matches:trackChanged ? [] : prevMatches, matchesKey:trackChanged ? "[]" : prevMatchesKey} : null;
+  hideRow.hidden = !hasTrack;
+  let hidden = false;
+  let matches = [];
+  if (hasTrack) {
+    if (staleHidden) {
+      matches = hiddenRules.filter(rule => hiddenRuleMatchesTrack(rule, hideTrack));
+      hidden = matches.length > 0;
+    } else {
+      matches = Array.isArray(s.hidden_matches) ? s.hidden_matches : [];
+      hidden = s.hidden === true;
+    }
+  }
   document.getElementById("hide-artist").hidden = !hideTrack?.artist;
-  if (!hasTrack || hidden) updateStatus(hideStatus, "");
-  // The card preview follows the track, not the clock, so it is asked again only when the track, its play state
-  // or whether it is hidden changes.
-  const key = [hasTrack ? s.title : "", s.artist || "", s.album || "", s.service || "", s.playing, hidden].join("\u0001");
+  syncTrackHiddenUI(hidden, matches);
+  const key = JSON.stringify([trackKey, s.playing, hidden]);
   if (key !== cardTrackKey) {
     cardTrackKey = key;
     schedulePreview();
   }
+}
+function hideMessage(message, tone = "") {
+  hideStatus.dataset.tone = tone;
+  updateStatus(hideStatus, message);
 }
 hideOpen.addEventListener("click", () => {
   const open = hideMenu.hidden;
@@ -2037,22 +2314,65 @@ hideRow.addEventListener("keydown", event => {
   if (event.key === "Escape" && !hideMenu.hidden) { closeHideMenu(); hideOpen.focus(); }
 });
 async function hideCurrent(rule) {
+  if (updatingTrackVisibility || !hideTrack) return;
+  const startTrackKey = hideTrack.key;
+  const startRev = hiddenRevision;
+  updatingTrackVisibility = true;
   closeHideMenu();
   try {
-    renderHidden(await hiddenCall({add:rule}));
-    updateStatus(hideStatus, "");
+    await hiddenCall({add:rule});
+    if ((hideTrack?.key || "") === startTrackKey) hideMessage("");
     await refreshSoon();
-    if (!hideMark.hidden) hideMark.focus();
   } catch (e) {
-    updateStatus(hideStatus, t("hide.failed", {error:e.message}));
-    hideOpen.focus();
+    if ((hideTrack?.key || "") === startTrackKey && hiddenRevision === startRev) hideMessage(t("hide.failed", {error:e.message}), "error");
+  } finally {
+    updatingTrackVisibility = false;
+    if (document.activeElement === document.body && !hideRow.hidden) {
+      const focus = !hideMark.hidden ? hideMark : !hideOpen.hidden ? hideOpen : null;
+      focus?.focus();
+    }
   }
 }
 document.getElementById("hide-song").addEventListener("click", () => hideTrack && hideCurrent({artist:hideTrack.artist, title:hideTrack.title}));
 document.getElementById("hide-artist").addEventListener("click", () => hideTrack?.artist && hideCurrent({artist:hideTrack.artist, title:""}));
+unhideCurrent.addEventListener("click", async () => {
+  if (updatingTrackVisibility || unhideCurrent.hidden || !hideTrack) return;
+  const startTrackKey = hideTrack.key;
+  const startRev = hiddenRevision;
+  const trackPayload = {artist:hideTrack.artist, title:hideTrack.title};
+  updatingTrackVisibility = true;
+  unhideCurrent.disabled = true;
+  try {
+    await hiddenCall({unhide_track:trackPayload});
+    if ((hideTrack?.key || "") === startTrackKey) hideMessage("");
+    await refreshSoon();
+    if (!hideOpen.hidden && !hideRow.hidden) hideOpen.focus();
+  } catch (e) {
+    if ((hideTrack?.key || "") === startTrackKey && hiddenRevision === startRev) hideMessage(t("hide.showFailed", {error:e.message}), "error");
+  } finally {
+    updatingTrackVisibility = false;
+    unhideCurrent.disabled = false;
+    if (!unhideCurrent.hidden && document.activeElement === document.body) unhideCurrent.focus();
+  }
+});
+function publishNote(s, hasTrack) {
+  if (pauseFailure) return pauseFailure;
+  if (s.last_error) return t("note.problem");
+  if (!s.publish_reason) return s.discord_connected || s.hidden || s.paused ? "" : t("note.discord");
+  if (!hasTrack) return "";
+  switch (s.publish_reason) {
+    case "paused_playback": return t("note.pausedPlayback");
+    case "pending_classification": return t("note.classifying");
+    case "error": return t("note.problem");
+    case "discord_disconnected": return t("note.discord");
+    case "debouncing": return t("note.debouncing");
+    default: return "";
+  }
+}
 async function tick() {
   if (polling) return;
   polling = true;
+  const stateHiddenRev = hiddenRevision;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
@@ -2080,15 +2400,14 @@ async function tick() {
     updateImage(art, hasTrack ? s.art_url : "");
     updateImage(badge, hasTrack ? s.small_image : "");
     updateButtons(s.published_activity);
-    updateCardTrack(s);
+    updateCardTrack(s, track, stateHiddenRev);
     const p = s.duration_sec > 0 ? Math.max(0, Math.min(100, 100 * (s.elapsed_sec || 0) / s.duration_sec)) : 0;
     fill.style.width = p + "%";
     elapsed.textContent = fmt(s.elapsed_sec); duration.textContent = fmt(s.duration_sec);
     document.getElementById("timeline").hidden = !hasTrack || !(s.duration_sec > 0);
     progress.setAttribute("aria-valuenow", String(Math.round(p)));
     progress.setAttribute("aria-valuetext", t("preview.of", {elapsed:fmt(s.elapsed_sec), total:fmt(s.duration_sec)}));
-    // Only trouble earns a line here; a healthy panel says nothing.
-    updateStatus(previewNote, pauseFailure || (s.last_error ? t("note.problem") : s.discord_connected ? "" : t("note.discord")));
+    updateStatus(previewNote, publishNote(s, hasTrack));
     updatePause(s);
     updateRestored(s.config_restored);
     setText(meta, t("meta.line", {discord:t(s.discord_connected ? "meta.connected" : "meta.notRunning"), source:s.source || "—", art:s.art_via || "—", sends:s.sends || 0}));
@@ -2138,7 +2457,7 @@ function boundedDownload(content, name, type) {
 }
 async function responseError(r) { return (await r.text()).trim() || `HTTP ${r.status}`; }
 // Bound both response headers and body reads; clear the timer on every outcome.
-async function withDownloadDeadline(operation, controller = new AbortController()) {
+async function withRequestDeadline(operation, controller = new AbortController()) {
   const timer = setTimeout(() => controller.abort(), 5000);
   try { return await operation(controller.signal); }
   finally { clearTimeout(timer); }
@@ -2147,7 +2466,7 @@ document.getElementById("backup-export").addEventListener("click", async () => {
   if (backupBusy) return;
   backupBusy = true; backupControls();
   try {
-    const content = await withDownloadDeadline(async signal => {
+    const content = await withRequestDeadline(async signal => {
       const r = await fetch(backupURL, {cache:"no-store", signal}); if (!r.ok) throw new Error(await responseError(r));
       return r.text();
     });
@@ -2168,7 +2487,7 @@ async function previewBackup() {
     const body = await file.text();
     if (seq !== backupSeq) return;
     JSON.parse(body);
-    const {data, tag} = await withDownloadDeadline(async signal => {
+    const {data, tag} = await withRequestDeadline(async signal => {
       const r = await fetch(`/api/settings/preview?t=${encodeURIComponent(token)}`, {method:"POST", headers:{"Content-Type":"application/json"}, body, signal});
       if (!r.ok) throw new Error(await responseError(r));
       return {data:await r.json(), tag:r.headers.get("ETag")};
@@ -2194,7 +2513,7 @@ backupApply.addEventListener("click", async () => {
   sourceFields.disabled = cardFields.disabled = themeFields.disabled = true; sourceRevision++;
   backupMessage(t("saving"));
   try {
-    const imported = await withDownloadDeadline(async signal => {
+    const imported = await withRequestDeadline(async signal => {
       const r = await fetch(`/api/settings/import?t=${encodeURIComponent(token)}`, {method:"POST", headers:{"Content-Type":"application/json", "If-Match":tag}, body:JSON.stringify(candidate), signal});
       if (!r.ok) throw new Error(await responseError(r));
       return r.json();
@@ -2242,7 +2561,7 @@ document.getElementById("diag-copy").addEventListener("click", async () => {
 document.getElementById("diag-save").addEventListener("click", async event => {
   const button = event.currentTarget; if (button.disabled) return; button.disabled = true;
   try {
-    const report = await withDownloadDeadline(async signal => {
+    const report = await withRequestDeadline(async signal => {
       const r = await fetch(`/api/diagnostics?t=${encodeURIComponent(token)}`, {cache:"no-store", signal});
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.text();
@@ -2264,6 +2583,36 @@ function relativeTime(iso) {
   return Math.abs(hours) < 24 ? rtf.format(hours, "hour") : rtf.format(Math.round(hours / 24), "day");
 }
 let recentData = [];
+let recentSeq = 0;
+const recentHidePending = new Set();
+function syncRecentHideButtons() {
+  for (const button of recentList.querySelectorAll(".recent-hide")) {
+    const track = {artist:button.dataset.trackArtist || "", title:button.dataset.trackTitle || ""};
+    const hidden = hiddenRules.some(rule => hiddenRuleMatchesTrack(rule, track));
+    button.disabled = hidden || recentHidePending.has(button.dataset.ruleKey);
+    setKey(button, hidden ? "recent.hidden" : "recent.hide");
+    button.setAttribute("aria-label", t(hidden ? "recent.hiddenTrack" : "recent.hideTrack", {title:button.dataset.trackTitle}));
+  }
+}
+async function hideRecent(rule, key) {
+  recentHidePending.add(key);
+  syncRecentHideButtons();
+  try {
+    await hiddenCall({add:rule});
+    updateStatus(recentStatus, "");
+    await refreshSoon();
+  } catch (e) {
+    updateStatus(recentStatus, t("recent.hideFailed", {error:e.message}));
+  } finally {
+    recentHidePending.delete(key);
+    syncRecentHideButtons();
+    if (document.activeElement === document.body) {
+      const button = [...recentList.querySelectorAll(".recent-hide")].find(button => button.dataset.ruleKey === key);
+      const focus = recentBox.open && button && !button.disabled ? button : recentBox.querySelector("summary");
+      focus?.focus();
+    }
+  }
+}
 function drawRecent() {
   recentList.replaceChildren();
   for (const item of recentData) {
@@ -2280,17 +2629,52 @@ function drawRecent() {
     text.append(title, artist);
     const when = document.createElement("time"); when.dateTime = item.at; when.textContent = relativeTime(item.at);
     li.append(thumb, text, when);
+    if (item.title) {
+      const rule = {artist:item.artist || "", title:item.title};
+      const key = hiddenRuleKey(rule);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "recent-hide";
+      button.dataset.ruleKey = key;
+      button.dataset.trackArtist = rule.artist;
+      button.dataset.trackTitle = item.title;
+      button.addEventListener("click", () => hideRecent(rule, key));
+      li.appendChild(button);
+    }
     recentList.appendChild(li);
   }
+  syncRecentHideButtons();
   updateStatus(recentStatus, recentData.length ? "" : t("recent.empty"));
 }
 async function loadRecent() {
+  const seq = ++recentSeq;
+  const rev = hiddenRevision;
   try {
-    const r = await fetch(`/api/recent?t=${encodeURIComponent(token)}`, {cache:"no-store"});
+    const [r, hr] = await Promise.all([
+      fetch(`/api/recent?t=${encodeURIComponent(token)}`, {cache:"no-store"}),
+      fetch(hiddenURL, {cache:"no-store"}).catch(() => null),
+    ]);
+    if (seq !== recentSeq || !recentBox.open) return;
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    recentData = (await r.json()).recent || [];
+    const data = await r.json();
+    if (seq !== recentSeq || !recentBox.open) return;
+    if (hr && hr.ok && rev === hiddenRevision) {
+      const hiddenData = await hr.json().catch(() => null);
+      if (seq !== recentSeq || !recentBox.open) return;
+      if (rev === hiddenRevision && Array.isArray(hiddenData?.hidden)) {
+        ++hiddenRevision;
+        renderHidden(hiddenData.hidden);
+        if (hideTrack) {
+          const liveMatches = hiddenRules.filter(rule => hiddenRuleMatchesTrack(rule, hideTrack));
+          syncTrackHiddenUI(liveMatches.length > 0, liveMatches);
+        }
+      }
+    }
+    if (seq !== recentSeq || !recentBox.open) return;
+    recentData = data.recent || [];
     drawRecent();
   } catch (e) {
+    if (seq !== recentSeq || !recentBox.open) return;
     updateStatus(recentStatus, t("recent.failed", {error:e}));
   }
 }

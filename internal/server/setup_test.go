@@ -73,6 +73,27 @@ func decodeBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	return out
 }
 
+type rateLimitedPoller struct{ until time.Time }
+
+func (rateLimitedPoller) Running() bool           { return true }
+func (rateLimitedPoller) Err() string             { return "spotify: rate limited" }
+func (p rateLimitedPoller) RetryAfter() time.Time { return p.until }
+
+func TestSpotifyStateIncludesOnlyFutureRetryAfter(t *testing.T) {
+	_, holder := fixtureHandler(t)
+	d := Deps{Cfg: holder, SpotifyLink: &spotifyapi.Link{}, RedirectBase: "http://127.0.0.1:50123"}
+	now := time.Now()
+	expired := d.spotifyStateFor(rateLimitedPoller{until: now.Add(-time.Minute)})
+	if expired.RetryAfter != nil {
+		t.Fatalf("expired RetryAfter = %v, want nil", expired.RetryAfter)
+	}
+	until := now.Add(time.Minute)
+	future := d.spotifyStateFor(rateLimitedPoller{until: until})
+	if future.RetryAfter == nil || !future.RetryAfter.Equal(until) {
+		t.Fatalf("future RetryAfter = %v, want %v", future.RetryAfter, until)
+	}
+}
+
 func TestSetupOnboardedAndDiscordAppID(t *testing.T) {
 	f := newSetupFixture(t)
 	if w := request(f.h, "GET", "/api/setup", "", false); w.Code != 401 {

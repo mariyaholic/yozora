@@ -89,14 +89,16 @@ const (
 )
 
 const (
-	cmdOpenPanel  = 1001
-	cmdQuit       = 1002
-	cmdPauseHour  = 1003
-	cmdPauseOpen  = 1004
-	cmdResume     = 1005
-	cmdHeader     = 1010
-	cmdUpdate     = 1011
-	cmdSourceBase = 1100 // + index into sourceToggles
+	cmdOpenPanel   = 1001
+	cmdQuit        = 1002
+	cmdPauseHour   = 1003
+	cmdPauseOpen   = 1004
+	cmdResume      = 1005
+	cmdHeader      = 1010
+	cmdUpdate      = 1011
+	cmdHideTrack   = 1012
+	cmdUnhideTrack = 1013
+	cmdSourceBase  = 1100 // + index into sourceToggles
 )
 
 // Actions is what the tray asks its owner (the serve daemon) to do. Both are
@@ -127,10 +129,18 @@ type Controller interface {
 	SetSource(key string, on bool)
 }
 
+// TrackHider handles visibility commands for the track shown when the menu opened.
+type TrackHider interface {
+	HideTrack(title, artist string)
+	UnhideTrack(title, artist string)
+}
+
 // State is what the menu shows, read when it opens.
 type State struct {
 	Title, Artist string
 	Paused        bool
+	CanHide       bool
+	Hidden        bool
 	// Sources maps a switch key (see sourceToggles) to whether it is on.
 	Sources map[string]bool
 }
@@ -169,6 +179,16 @@ var menuItems = []menuItem{
 			u.InstallUpdate()
 		}
 	}},
+	{cmdHideTrack, map[string]string{"en": "Hide this song", "ja": "この曲を非表示"}, func(p *Panel) {
+		if h, ok := p.actions.(TrackHider); ok {
+			h.HideTrack(p.menuTrackTitle, p.menuTrackArtist)
+		}
+	}},
+	{cmdUnhideTrack, map[string]string{"en": "Show this song on Discord", "ja": "この曲を Discord に表示"}, func(p *Panel) {
+		if h, ok := p.actions.(TrackHider); ok {
+			h.UnhideTrack(p.menuTrackTitle, p.menuTrackArtist)
+		}
+	}},
 	{cmdPauseHour, map[string]string{"en": "Pause sharing for 1 hour", "ja": "共有を 1 時間一時停止"}, func(p *Panel) {
 		if c := p.controller(); c != nil {
 			c.PauseFor(time.Hour)
@@ -193,9 +213,11 @@ var menuItems = []menuItem{
 // itemShown decides which state-dependent rows appear. A row not listed here is
 // always shown; one listed here needs a Controller, so it never shows without.
 var itemShown = map[uintptr]func(State) bool{
-	cmdPauseHour: func(s State) bool { return !s.Paused },
-	cmdPauseOpen: func(s State) bool { return !s.Paused },
-	cmdResume:    func(s State) bool { return s.Paused },
+	cmdPauseHour:   func(s State) bool { return !s.Paused },
+	cmdPauseOpen:   func(s State) bool { return !s.Paused },
+	cmdResume:      func(s State) bool { return s.Paused },
+	cmdHideTrack:   func(s State) bool { return s.CanHide && !s.Hidden && strings.TrimSpace(s.Title) != "" },
+	cmdUnhideTrack: func(s State) bool { return s.CanHide && s.Hidden && strings.TrimSpace(s.Title) != "" },
 }
 
 // nothingPlaying heads the menu when no track is detected.
@@ -323,6 +345,8 @@ type Panel struct {
 	tooltip string
 	actions Actions
 
+	menuTrackTitle, menuTrackArtist string
+
 	// hostHwnd is written on the tray thread and read by PostClose from any
 	// goroutine.
 	hostHwnd atomic.Uintptr
@@ -391,18 +415,26 @@ func (p *Panel) runCommand(id uintptr) bool {
 	return false
 }
 
+func (p *Panel) menuRows(lang string) []menuRow {
+	p.menuTrackTitle, p.menuTrackArtist = "", ""
+	var state *State
+	if c := p.controller(); c != nil {
+		st := c.MenuState()
+		_, canHide := p.actions.(TrackHider)
+		st.CanHide = st.CanHide && canHide
+		p.menuTrackTitle, p.menuTrackArtist = st.Title, st.Artist
+		state = &st
+	}
+	return buildMenu(lang, state, p.updateVersion())
+}
+
 func (p *Panel) popupMenu() {
 	menu, _, _ := procCreatePopupMenuW.Call()
 	if menu == 0 {
 		return
 	}
 	defer procDestroyMenu.Call(menu)
-	var state *State
-	if c := p.controller(); c != nil {
-		st := c.MenuState()
-		state = &st
-	}
-	for _, row := range buildMenu(p.language(), state, p.updateVersion()) {
+	for _, row := range p.menuRows(p.language()) {
 		appendMenuRow(menu, row)
 	}
 

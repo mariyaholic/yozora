@@ -140,6 +140,21 @@ func TestCardPreviewRendersCandidateWithoutSaving(t *testing.T) {
 	}
 }
 
+func TestCardPreviewSampleIgnoresHiddenRules(t *testing.T) {
+	h, holder := fixtureHandler(t)
+	if err := AddHiddenRule(holder.Path(), holder, player.HiddenRule{Artist: "Mira", Title: "Night Walk"}); err != nil {
+		t.Fatal(err)
+	}
+	w := request(h, "POST", "/api/card/preview", cardBody(t, nil), true)
+	var got cardPreview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("preview = %d %s", w.Code, w.Body)
+	}
+	if !got.Sample || got.Hidden {
+		t.Fatalf("preview = %+v, want a visible sample", got)
+	}
+}
+
 func TestHiddenRulesAddRemoveAndLimits(t *testing.T) {
 	h, holder := fixtureHandler(t)
 	post := func(body string) (int, []player.HiddenRule) {
@@ -188,5 +203,162 @@ func TestHiddenRulesAddRemoveAndLimits(t *testing.T) {
 	}
 	if code, _ := post(`{"add":{"title":"t0"}}`); code != 200 {
 		t.Fatal("re-adding an existing rule at the limit should be a no-op")
+	}
+}
+
+func TestHiddenRulesBatchRemoval(t *testing.T) {
+	h, holder := fixtureHandler(t)
+	batch := make([]player.HiddenRule, config.MaxHiddenRules)
+	for i := range batch {
+		batch[i] = player.HiddenRule{Title: fmt.Sprintf("Unused song %d", i)}
+	}
+	batch[0] = player.HiddenRule{Artist: " mira "}
+	batch[1] = player.HiddenRule{Title: " night * "}
+	keep := player.HiddenRule{Title: "Night Walk"}
+	for _, rule := range []player.HiddenRule{{Artist: "Mira"}, {Title: "Night *"}, keep} {
+		if err := AddHiddenRule(holder.Path(), holder, rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reloads := 0
+	holder.OnChange(func(*config.Config) { reloads++ })
+	body, err := json.Marshal(map[string][]player.HiddenRule{"remove_rules": batch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := request(h, "POST", "/api/hidden", string(body), true)
+	var out struct{ Hidden []player.HiddenRule }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("batch removal = %d %s", w.Code, w.Body)
+	}
+	want := []player.HiddenRule{keep}
+	if !reflect.DeepEqual(out.Hidden, want) || !reflect.DeepEqual(holder.Get().Sources.Hidden, want) ||
+		!reflect.DeepEqual(mustLoad(t, holder.Path()).Sources.Hidden, want) || reloads != 1 {
+		t.Fatalf("batch response = %+v, saved rules = %+v, config changes = %d", out.Hidden, holder.Get().Sources.Hidden, reloads)
+	}
+}
+
+func TestHiddenRulesRejectInvalidBatchRequests(t *testing.T) {
+	h, holder := fixtureHandler(t)
+	if err := AddHiddenRule(holder.Path(), holder, player.HiddenRule{Artist: "Mira"}); err != nil {
+		t.Fatal(err)
+	}
+	before := holder.Get()
+	tooMany, err := json.Marshal(make([]player.HiddenRule, config.MaxHiddenRules+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"all null":            `{"add":null,"remove":null,"remove_rules":null}`,
+		"add and batch":       `{"add":{"artist":"Mira"},"remove_rules":[{"artist":"Mira"}]}`,
+		"remove and batch":    `{"remove":{"artist":"Mira"},"remove_rules":[{"artist":"Mira"}]}`,
+		"all operations":      `{"add":{"artist":"Mira"},"remove":{"artist":"Mira"},"remove_rules":[{"artist":"Mira"}]}`,
+		"empty batch":         `{"remove_rules":[]}`,
+		"empty batch and add": `{"add":{"artist":"Other"},"remove_rules":[]}`,
+		"too many rules":      `{"remove_rules":` + string(tooMany) + `}`,
+		"oversized request":   `{"remove_rules":[{"artist":"Mira"}]}` + strings.Repeat(" ", 131072),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := request(h, "POST", "/api/hidden", body, true)
+			if w.Code != 400 {
+				t.Fatalf("POST = %d %s, want 400", w.Code, w.Body)
+			}
+			if holder.Get() != before || !reflect.DeepEqual(mustLoad(t, holder.Path()), before) {
+				t.Fatal("rejected request changed config")
+			}
+		})
+	}
+}
+
+func TestHiddenRuleHelpersSaveAndReload(t *testing.T) {
+	_, holder := fixtureHandler(t)
+	path := holder.Path()
+	for _, rule := range []player.HiddenRule{{Artist: " Mira ", Title: " Night Walk "}, {Artist: "mira", Title: "night walk"}, {Title: "Night *"}} {
+		if err := AddHiddenRule(path, holder, rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []player.HiddenRule{{Artist: "Mira", Title: "Night Walk"}, {Title: "Night *"}}
+	if got := holder.Get().Sources.Hidden; !reflect.DeepEqual(got, want) {
+		t.Fatalf("added rules = %+v, want %+v", got, want)
+	}
+	if err := AddHiddenRule(path, holder, player.HiddenRule{Title: "*"}); err == nil {
+		t.Fatal("adding an unusable rule succeeded")
+	}
+	if err := RemoveHiddenRules(path, holder, nil); err == nil {
+		t.Fatal("removing an empty batch succeeded")
+	}
+	if err := RemoveHiddenRules(path, holder, []player.HiddenRule{{Artist: " MIRA ", Title: "night walk"}, {Title: " night * "}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []*config.Config{holder.Get(), mustLoad(t, path)} {
+		if len(cfg.Sources.Hidden) != 0 || cfg.Template.State != "custom template" {
+			t.Fatalf("hidden rules = %+v, template state = %q", cfg.Sources.Hidden, cfg.Template.State)
+		}
+	}
+}
+
+func TestUnhideTrackMatchesSavedRulesAndReloadsUnderConfigLock(t *testing.T) {
+	_, holder := fixtureHandler(t)
+	path := holder.Path()
+	exact := player.HiddenRule{Artist: "Mira", Title: "Night Walk"}
+	if err := AddHiddenRule(path, holder, exact); err != nil {
+		t.Fatal(err)
+	}
+
+	keep := player.HiddenRule{Artist: "Ada", Title: "Day Walk"}
+	disk := mustLoad(t, path)
+	disk.Sources.Hidden = []player.HiddenRule{exact, {Artist: " mira "}, {Title: "Night *"}, keep}
+	disk.Template.State = "recent template edit"
+	if err := config.Save(disk, path); err != nil {
+		t.Fatal(err)
+	}
+
+	reloads := 0
+	holder.OnChange(func(*config.Config) {
+		reloads++
+		if configMu.TryLock() {
+			configMu.Unlock()
+			t.Error("config lock was available during the unhide reload")
+		}
+	})
+	if err := UnhideTrack(path, holder, player.Track{Title: "Night Walk", Artist: "Mira"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, cfg := range map[string]*config.Config{"holder": holder.Get(), "disk": mustLoad(t, path)} {
+		if !reflect.DeepEqual(cfg.Sources.Hidden, []player.HiddenRule{keep}) || cfg.Template.State != disk.Template.State {
+			t.Fatalf("%s rules = %+v, template state = %q", name, cfg.Sources.Hidden, cfg.Template.State)
+		}
+	}
+	if reloads != 1 {
+		t.Fatalf("config reloads = %d, want 1", reloads)
+	}
+}
+
+func TestHiddenEndpointUnhideTrack(t *testing.T) {
+	h, holder := fixtureHandler(t)
+	keep := player.HiddenRule{Artist: "Other", Title: "Stay"}
+	for _, rule := range []player.HiddenRule{
+		{Artist: "Mira", Title: "Night Walk"},
+		{Artist: "Mira"},
+		{Title: "Night *"},
+		keep,
+	} {
+		if err := AddHiddenRule(holder.Path(), holder, rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := request(h, "POST", "/api/hidden", `{"unhide_track":{"artist":"Mira","title":"Night Walk"}}`, true)
+	if w.Code != 200 {
+		t.Fatalf("unhide_track status = %d: %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Hidden []player.HiddenRule `json:"hidden"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body.Hidden, []player.HiddenRule{keep}) {
+		t.Fatalf("remaining hidden rules = %+v, want %+v", body.Hidden, []player.HiddenRule{keep})
 	}
 }

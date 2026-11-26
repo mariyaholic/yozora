@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,11 +33,12 @@ type Provider struct {
 
 	Out chan player.Track
 
-	http      *http.Client
-	access    string
-	accessExp time.Time
-	errMu     sync.RWMutex
-	lastErr   string
+	http       *http.Client
+	access     string
+	accessExp  time.Time
+	errMu      sync.RWMutex
+	lastErr    string
+	retryUntil time.Time
 }
 
 func New(clientID string, poll time.Duration) *Provider {
@@ -155,6 +158,17 @@ func (p *Provider) Poll() (*player.Track, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		now := time.Now()
+		delay := retryDelay(resp.Header.Get("Retry-After"), now)
+		p.errMu.Lock()
+		p.retryUntil = now.Add(delay)
+		p.errMu.Unlock()
+		return nil, fmt.Errorf("spotify: rate limited (retry in %ds)", int(math.Ceil(delay.Seconds())))
+	}
+	p.errMu.Lock()
+	p.retryUntil = time.Time{}
+	p.errMu.Unlock()
 	switch resp.StatusCode {
 	case http.StatusNoContent:
 		return nil, nil
@@ -207,6 +221,25 @@ func (p *Provider) Poll() (*player.Track, error) {
 	return t, nil
 }
 
+func retryDelay(header string, now time.Time) time.Duration {
+	const minDelay, maxDelay = 5 * time.Second, 15 * time.Minute
+	header = strings.TrimSpace(header)
+	if header != "" && !strings.ContainsFunc(header, func(r rune) bool { return r < '0' || r > '9' }) {
+		// ParseUint returns the largest uint64 when the delta overflows.
+		seconds, _ := strconv.ParseUint(header, 10, 64)
+		seconds = min(max(seconds, uint64(minDelay/time.Second)), uint64(maxDelay/time.Second))
+		return time.Duration(seconds) * time.Second
+	}
+	until, err := http.ParseTime(header)
+	if err != nil {
+		until, err = time.Parse(time.RFC1123, header)
+	}
+	if err == nil {
+		return min(max(until.Sub(now), minDelay), maxDelay)
+	}
+	return 30 * time.Second
+}
+
 func firstImage(imgs []apiImage) string {
 	for _, im := range imgs {
 		if im.URL != "" {
@@ -242,12 +275,23 @@ func (p *Provider) runLoop(stop <-chan struct{}, poll func() (*player.Track, err
 	ticker := time.NewTicker(p.PollEvery)
 	defer ticker.Stop()
 	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
+		if until := p.RetryAfter(); until.After(time.Now()) {
+			waitTimer := time.NewTimer(time.Until(until))
+			select {
+			case <-stop:
+				waitTimer.Stop()
+				return
+			case <-waitTimer.C:
+			}
+			ticker.Reset(p.PollEvery)
+		} else {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
 		}
-		// If shutdown won the race with the tick, do not start another poll.
+		// Check for shutdown again before starting a poll.
 		select {
 		case <-stop:
 			return
@@ -286,4 +330,11 @@ func (p *Provider) Err() string {
 	p.errMu.RLock()
 	defer p.errMu.RUnlock()
 	return p.lastErr
+}
+
+// RetryAfter returns the cooldown deadline from the latest rate-limited poll.
+func (p *Provider) RetryAfter() time.Time {
+	p.errMu.RLock()
+	defer p.errMu.RUnlock()
+	return p.retryUntil
 }

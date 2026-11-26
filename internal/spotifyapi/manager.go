@@ -89,3 +89,14 @@ func (m *Manager) Err() string {
 	}
 	return p.Err()
 }
+
+// RetryAfter returns the running poller's cooldown deadline, if any.
+func (m *Manager) RetryAfter() time.Time {
+	m.mu.Lock()
+	p := m.provider
+	m.mu.Unlock()
+	if p == nil {
+		return time.Time{}
+	}
+	return p.RetryAfter()
+}
