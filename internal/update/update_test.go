@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -177,6 +178,74 @@ func TestFailedCheckRetriesSoonerAndKeepsLastResult(t *testing.T) {
 	}
 }
 
+func TestStatusReportsCheckMetadata(t *testing.T) {
+	dev, _ := newTestService(t, "dev", true)
+	if st := dev.Status(); !st.DevBuild || st.CheckEnabled || st.CheckedAt != nil {
+		t.Fatalf("dev status = %+v", st)
+	}
+	release, _ := newTestService(t, "0.1.2", false)
+	if st := release.Status(); st.DevBuild || st.CheckEnabled || st.CheckedAt != nil {
+		t.Fatalf("disabled release status = %+v", st)
+	}
+
+	s, _ := newTestService(t, "0.1.2", true)
+	if err := s.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checkedAt := s.state().CheckedAt
+	st := s.Status()
+	if st.DevBuild || !st.CheckEnabled || st.CheckedAt == nil || !st.CheckedAt.Equal(checkedAt) {
+		t.Fatalf("release status = %+v, checked at %v", st, checkedAt)
+	}
+	*st.CheckedAt = time.Time{}
+	if got := s.state().CheckedAt; !got.Equal(checkedAt) {
+		t.Fatalf("service check time after modifying status = %v, want %v", got, checkedAt)
+	}
+}
+
+func TestDismissError(t *testing.T) {
+	s, _ := newTestService(t, "0.1.2", true)
+	s.setPhase(PhaseError, "download failed")
+	s.dlBytes, s.dlTotal = 64, 128
+	s.DismissError()
+	if st := s.Status().Install; st != (InstallStatus{State: PhaseIdle}) || s.dlBytes != 0 || s.dlTotal != 0 {
+		t.Fatalf("dismissed status = %+v, counters = %d/%d", st, s.dlBytes, s.dlTotal)
+	}
+	for _, phase := range []string{PhaseDownloading, PhaseVerifying, PhaseInstalling} {
+		s.setPhase(phase, "")
+		s.since = time.Now()
+		if phase == PhaseDownloading {
+			s.dlBytes, s.dlTotal = 64, 128
+		}
+		before := s.Status().Install
+		s.DismissError()
+		if st := s.Status().Install; st != before {
+			t.Errorf("dismissal during %s: got %+v, want %+v", phase, st, before)
+		}
+	}
+}
+
+func TestCheckNowClearsStaleInstallError(t *testing.T) {
+	s, _ := newTestService(t, "0.1.2", true)
+	s.setPhase(PhaseError, "download failed")
+	s.dlBytes, s.dlTotal = 64, 128
+	fetch := s.fetch
+	s.fetch = func(context.Context) (string, error) { return "", http.ErrHandlerTimeout }
+	if err := s.CheckNow(context.Background()); err != http.ErrHandlerTimeout {
+		t.Fatalf("failed check error = %v", err)
+	}
+	if st := s.Status().Install; st.State != PhaseError || st.Error != "download failed" {
+		t.Fatalf("status after failed check = %+v", st)
+	}
+	s.fetch = fetch
+	if err := s.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status().Install; st != (InstallStatus{State: PhaseIdle}) || s.dlBytes != 0 || s.dlTotal != 0 {
+		t.Fatalf("status after successful check = %+v, counters = %d/%d", st, s.dlBytes, s.dlTotal)
+	}
+}
+
 func TestManualCheckReschedulesExistingTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, calls := newTestService(t, "0.1.2", true)
@@ -338,18 +407,61 @@ func TestFetchLatest(t *testing.T) {
 	}
 }
 
+type testRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f testRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func handlerTransport(handler http.HandlerFunc) http.RoundTripper {
+	return testRoundTripper(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		handler(w, r)
+		return w.Result(), nil
+	})
+}
+
+func TestFetchLatestRateLimit(t *testing.T) {
+	reset := time.Date(2026, time.November, 26, 14, 30, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name      string
+		code      int
+		retry     string
+		remaining string
+		reset     string
+		want      string
+	}{
+		{name: "seconds", code: http.StatusForbidden, retry: "42", remaining: "0", reset: strconv.FormatInt(reset.Unix(), 10), want: "github rate limit exceeded; retry after 42s"},
+		{name: "http date", code: http.StatusTooManyRequests, retry: reset.Format(http.TimeFormat), want: "github rate limit exceeded; retry after 14:30 UTC"},
+		{name: "epoch reset", code: http.StatusForbidden, retry: "invalid", remaining: "0", reset: strconv.FormatInt(reset.Unix(), 10), want: "github rate limit exceeded; retry after 14:30 UTC"},
+		{name: "missing retry time", code: http.StatusTooManyRequests, want: "github rate limit exceeded"},
+		{name: "remaining requests", code: http.StatusForbidden, remaining: "1", reset: strconv.FormatInt(reset.Unix(), 10), want: "github answered 403 Forbidden"},
+		{name: "unavailable", code: http.StatusServiceUnavailable, retry: "42", want: "github answered 503 Service Unavailable"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client := &http.Client{Transport: handlerTransport(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Retry-After", c.retry)
+				w.Header().Set("X-RateLimit-Remaining", c.remaining)
+				w.Header().Set("X-RateLimit-Reset", c.reset)
+				w.WriteHeader(c.code)
+			})}
+			if _, err := fetchLatest(context.Background(), client, latestURL, "0.1.3"); err == nil || err.Error() != c.want {
+				t.Fatalf("fetch error = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
 func TestDefaultAllowURL(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://github.com/mariyaholic/yozora/releases/download/v0.1.1/x": true,
 		"https://objects.githubusercontent.com/abc":                        true,
 		"https://release-assets.githubusercontent.com/abc":                 true,
-		"http://github.com/x":               false,
-		"https://github.com.evil.example/x": false,
-		"https://evilgithub.com/x":          false,
-		"https://github.com:8443/x":         false,
-		"https://user@github.com/x":         false,
-		"https://githubusercontent.com/x":   false,
-		"file:///c:/x":                      false,
+		"http://github.com/x":                                              false,
+		"https://github.com.evil.example/x":                                false,
+		"https://evilgithub.com/x":                                         false,
+		"https://github.com:8443/x":                                        false,
+		"https://user@github.com/x":                                        false,
+		"https://githubusercontent.com/x":                                  false,
+		"file:///c:/x":                                                     false,
 	} {
 		u, _ := url.Parse(raw)
 		if got := DefaultAllowURL(u); got != want {
@@ -372,7 +484,7 @@ func TestDownloadRejectsOffHostRedirect(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 	d := newDownloader(srv.URL, allowHost(u.Host), t.TempDir())
-	if _, err := d.fetch(context.Background(), "0.1.2", installerName, filepath.Join(t.TempDir(), "x"), 1<<20); err == nil || !strings.Contains(err.Error(), "refused") {
+	if _, err := d.fetch(context.Background(), "0.1.2", installerName, filepath.Join(t.TempDir(), "x"), 1<<20, nil); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("off-host redirect: %v", err)
 	}
 	if hit.Load() {
@@ -394,12 +506,40 @@ func TestDownloadRejectsOversize(t *testing.T) {
 	d := newDownloader(srv.URL, allowHost(u.Host), t.TempDir())
 	for _, name := range []string{"sized", "chunked"} {
 		dst := filepath.Join(t.TempDir(), "x")
-		if _, err := d.fetch(context.Background(), "0.1.2", name, dst, 1000); err == nil || !strings.Contains(err.Error(), "limit") {
+		if _, err := d.fetch(context.Background(), "0.1.2", name, dst, 1000, nil); err == nil || !strings.Contains(err.Error(), "limit") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := d.fetch(context.Background(), "0.1.2", "fine", filepath.Join(t.TempDir(), "x"), 2000); err != nil {
+	if _, err := d.fetch(context.Background(), "0.1.2", "fine", filepath.Join(t.TempDir(), "x"), 2000, nil); err != nil {
 		t.Fatalf("exactly at the cap: %v", err)
+	}
+}
+
+func TestDownloadReportsProgress(t *testing.T) {
+	payload := strings.Repeat("a", (96<<10)+17)
+	d := newDownloader(downloadBase, DefaultAllowURL, t.TempDir())
+	d.client.Transport = handlerTransport(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sized") {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		}
+		w.Write([]byte(payload))
+	})
+	for name, wantTotal := range map[string]int64{"sized": int64(len(payload)), "unknown": 0} {
+		t.Run(name, func(t *testing.T) {
+			var counts []int64
+			_, err := d.fetch(context.Background(), "0.1.2", name, filepath.Join(t.TempDir(), "x"), maxInstaller, func(downloaded, total int64) {
+				counts = append(counts, downloaded)
+				if total != wantTotal {
+					t.Errorf("total = %d, want %d", total, wantTotal)
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(counts) != 2 || counts[0] < 64<<10 || counts[0] >= int64(len(payload)) || counts[1] != int64(len(payload)) {
+				t.Fatalf("progress counts = %v, want a report after 64 KiB and a final report at %d bytes", counts, len(payload))
+			}
+		})
 	}
 }
 
@@ -579,6 +719,48 @@ func TestStartInstallReportsProgressInStatus(t *testing.T) {
 	<-done
 }
 
+func TestStatusReportsInstallerBytesUntilVerifying(t *testing.T) {
+	const installer = "installer bytes"
+	s, _ := newTestService(t, "0.1.2", true)
+	if err := s.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.dl.tmp = t.TempDir()
+	s.selfSig = func() Signature { return Signature{} }
+	s.launch = func(string, []string) error { return nil }
+	var downloading, verifying InstallStatus
+	s.dl.client.Transport = handlerTransport(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/"+installerName):
+			w.Header().Set("Content-Length", strconv.Itoa(len(installer)))
+			w.Write([]byte(installer))
+		case strings.HasSuffix(r.URL.Path, "/"+sumsName):
+			downloading = s.Status().Install
+			w.Write([]byte(sumLine(installer, installerName)))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	s.fileSig = func(string) Signature {
+		verifying = s.Status().Install
+		return Signature{}
+	}
+	if err := s.Install(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	bytes := int64(len(installer))
+	if want := (InstallStatus{State: PhaseDownloading, DownloadedBytes: bytes, TotalBytes: bytes, Attempt: 1}); downloading != want {
+		t.Errorf("status while downloading = %+v, want %+v", downloading, want)
+	}
+	if verifying != (InstallStatus{State: PhaseVerifying, Attempt: 1}) || s.dlBytes != 0 || s.dlTotal != 0 {
+		t.Errorf("status while verifying = %+v, counters after install = %d/%d", verifying, s.dlBytes, s.dlTotal)
+	}
+	s.setPhase(PhaseIdle, "")
+	if st := s.Status().Install; st != (InstallStatus{State: PhaseIdle, Attempt: 1}) {
+		t.Errorf("idle status = %+v", st)
+	}
+}
+
 func TestFailedDownloadRemovesTemporaryDirectory(t *testing.T) {
 	for _, failed := range []string{installerName, sumsName} {
 		t.Run(failed, func(t *testing.T) {
@@ -593,7 +775,7 @@ func TestFailedDownloadRemovesTemporaryDirectory(t *testing.T) {
 			defer srv.Close()
 			u, _ := url.Parse(srv.URL)
 			d := newDownloader(srv.URL, allowHost(u.Host), tmp)
-			if _, _, _, _, err := d.get(context.Background(), "0.1.9", func(string) {}); err == nil {
+			if _, _, _, _, err := d.get(context.Background(), "0.1.9", func(string) {}, nil); err == nil {
 				t.Fatal("download unexpectedly succeeded")
 			}
 			if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
@@ -642,5 +824,36 @@ func TestInstallRemainsBusyWhileLaunchIsPending(t *testing.T) {
 	close(release)
 	if err := <-finished; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDismissErrorAttemptGuardsStaleAttempt(t *testing.T) {
+	r := serveRelease(t, "installer bytes", "bad sums")
+	s, _ := installService(t, r)
+	if err := s.Install(context.Background()); err == nil {
+		t.Fatal("expected first install to fail")
+	}
+	first := s.Status().Install
+	if first.State != PhaseError || first.Attempt != 1 {
+		t.Fatalf("first install status = %+v", first)
+	}
+	if err := s.Install(context.Background()); err == nil {
+		t.Fatal("expected second install to fail")
+	}
+	second := s.Status().Install
+	if second.State != PhaseError || second.Attempt != 2 {
+		t.Fatalf("second install status = %+v", second)
+	}
+	if s.DismissErrorAttempt(first.Attempt) {
+		t.Fatal("stale attempt dismissed a newer error")
+	}
+	if got := s.Status().Install; got.State != PhaseError || got.Attempt != 2 {
+		t.Fatalf("status after stale dismiss = %+v", got)
+	}
+	if !s.DismissErrorAttempt(second.Attempt) {
+		t.Fatal("matching attempt did not dismiss error")
+	}
+	if got := s.Status().Install; got.State != PhaseIdle || got.Error != "" {
+		t.Fatalf("status after matching dismiss = %+v", got)
 	}
 }

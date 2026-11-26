@@ -33,6 +33,18 @@ func (f *fakeUpdater) StartInstall() error {
 	return nil
 }
 
+type fakeDismissingUpdater struct {
+	*fakeUpdater
+	dismissals int
+}
+
+func (f *fakeDismissingUpdater) DismissError() {
+	f.dismissals++
+	if f.st.Install.State == update.PhaseError {
+		f.st.Install = update.InstallStatus{State: update.PhaseIdle}
+	}
+}
+
 func updateHandler(t *testing.T, u Updater) http.Handler {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "c.toml")
@@ -87,9 +99,9 @@ func TestUpdateAPIStates(t *testing.T) {
 }
 
 func TestUpdateAPIRequiresTokenAndMethods(t *testing.T) {
-	f := &fakeUpdater{st: update.Status{Available: true}}
+	f := &fakeDismissingUpdater{fakeUpdater: &fakeUpdater{st: update.Status{Available: true}}}
 	h := updateHandler(t, f)
-	for _, p := range []string{"/api/update", "/api/update/install", "/api/update/check"} {
+	for _, p := range []string{"/api/update", "/api/update/install", "/api/update/check", "/api/update/dismiss"} {
 		if w := request(h, "POST", p, "", false); w.Code != 401 {
 			t.Errorf("%s without a token: %d", p, w.Code)
 		}
@@ -100,11 +112,47 @@ func TestUpdateAPIRequiresTokenAndMethods(t *testing.T) {
 	if w := request(h, "GET", "/api/update/check", "", true); w.Code != 405 {
 		t.Errorf("GET check: %d", w.Code)
 	}
+	if w := request(h, "GET", "/api/update/dismiss", "", true); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET dismiss: %d", w.Code)
+	}
 	if w := request(h, "POST", "/api/update", "", true); w.Code != 405 {
 		t.Errorf("POST update: %d", w.Code)
 	}
-	if f.installs != 0 || f.checks != 0 {
+	if f.installs != 0 || f.checks != 0 || f.dismissals != 0 {
 		t.Fatal("an unauthenticated or wrong-method request started an operation")
+	}
+}
+
+func TestUpdateDismissReturnsStatus(t *testing.T) {
+	idle := update.Status{Verification: update.ModeChecksum, Install: update.InstallStatus{State: update.PhaseIdle}}
+	failed := idle
+	failed.Available = true
+	failed.Install = update.InstallStatus{State: update.PhaseError, Error: "checksum mismatch"}
+	f := &fakeDismissingUpdater{fakeUpdater: &fakeUpdater{st: failed}}
+	dismissed := failed
+	dismissed.Install = idle.Install
+	for _, c := range []struct {
+		name string
+		u    Updater
+		want update.Status
+	}{
+		{name: "dismisses error", u: f, want: dismissed},
+		{name: "optional interface absent", u: &fakeUpdater{st: failed}, want: failed},
+		{name: "service absent", want: idle},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := request(updateHandler(t, c.u), "POST", "/api/update/dismiss", "", true)
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("dismiss response = %d, headers %v", w.Code, w.Header())
+			}
+			var got update.Status
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got != c.want {
+				t.Fatalf("dismiss status = %+v (%v), want %+v", got, err, c.want)
+			}
+		})
+	}
+	if f.dismissals != 1 || f.st != dismissed {
+		t.Fatalf("dismissals = %d, updater status = %+v", f.dismissals, f.st)
 	}
 }
 

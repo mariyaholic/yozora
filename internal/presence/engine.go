@@ -48,7 +48,9 @@ type Status struct {
 	Paused       bool                 `json:"paused"`
 	PausedUntil  *time.Time           `json:"paused_until,omitempty"`
 	// Hidden marks a detected track that a [sources] hidden rule keeps off Discord.
-	Hidden bool `json:"hidden,omitempty"`
+	Hidden        bool                `json:"hidden,omitempty"`
+	HiddenMatches []player.HiddenRule `json:"hidden_matches,omitempty"`
+	PublishReason string              `json:"publish_reason,omitempty"`
 }
 
 type artworkResolver interface {
@@ -114,6 +116,8 @@ type Engine struct {
 	thumbRetryAt      time.Time
 	localArtPending   bool
 	artPending        bool
+	wasHidden         bool
+	unhideArtPending  bool
 	sentArtURL        string
 	sentConfig        string
 	published         *discordipc.Activity
@@ -302,6 +306,7 @@ func (e *Engine) step(now time.Time) {
 		e.thumbRetryAt = time.Time{}
 		e.localArtPending = false
 		e.artPending = false
+		e.unhideArtPending = false
 		// Keep prior classification for source revocation checks until the
 		// replacement resolver commits; publishing is held while it runs.
 		// Tab-only cache entries may currently suppress selection when YouTube
@@ -360,6 +365,8 @@ func (e *Engine) step(now time.Time) {
 		e.thumbRetryAt = time.Time{}
 		e.localArtPending = false
 		e.artPending = false
+		e.wasHidden = false
+		e.unhideArtPending = false
 	}
 	e.mu.Unlock()
 	if changed {
@@ -372,9 +379,7 @@ func (e *Engine) step(now time.Time) {
 			e.publishedTrack.Service = c.Service
 		}
 	}
-	e.mu.Unlock()
-	e.mu.Lock()
-	revoked := e.publishedTrack != nil && player.IsBlocked(*e.publishedTrack, cfg.Sources.Blocked)
+	revoked := e.publishedTrack != nil && (player.IsBlocked(*e.publishedTrack, cfg.Sources.Blocked) || player.IsHidden(*e.publishedTrack, cfg.Sources.Hidden))
 	lastSend := e.lastSend
 	e.mu.Unlock()
 	if cur == nil && revoked {
@@ -396,11 +401,18 @@ func (e *Engine) step(now time.Time) {
 	}
 	e.lastActivity = now
 
-	// A hidden track is never published, and nothing is looked up for it either. Whatever is
-	// still on the profile (the previous track, or this one before the rule existed) is
-	// withdrawn at the rate gate, like a revoked source.
+	// Hidden tracks skip artwork and browser UI Automation lookups. On unhide,
+	// e.unhideArtPending holds publication until artwork resolution finishes.
 	if player.IsHidden(*cur, cfg.Sources.Hidden) {
 		e.mu.Lock()
+		if !e.wasHidden {
+			e.artGeneration++
+			e.classifyPending = false
+			e.artPending = false
+			e.localArtPending = false
+			e.unhideArtPending = false
+		}
+		e.wasHidden = true
 		shown := e.published != nil
 		e.mu.Unlock()
 		if shown && (lastSend.IsZero() || now.Sub(lastSend) >= time.Duration(cfg.Presence.MinUpdateSecs)*time.Second) {
@@ -410,6 +422,14 @@ func (e *Engine) step(now time.Time) {
 	}
 
 	e.mu.Lock()
+	unhidden := e.wasHidden
+	if unhidden {
+		e.wasHidden = false
+		e.artGeneration++
+		e.localArtPending = false
+		e.unhideArtPending = e.Art != nil
+		e.sentID = ""
+	}
 	_, classified := e.browserCache[browserIdentity(*cur)]
 	needsClassification := e.Art != nil && cur.Source == "browser" && !classified && !e.classifyPending
 	browserRetry := e.Art != nil && cur.Source == "browser" && !e.classifyPending && !e.browserRetried && !e.browserRetryAt.IsZero() && !now.Before(e.browserRetryAt)
@@ -419,8 +439,8 @@ func (e *Engine) step(now time.Time) {
 		e.artGeneration++
 	}
 	e.mu.Unlock()
-	if identityChanged || artSourceChanged || needsClassification || resolverConfigChanged || browserRetry {
-		// A browser replacement is about to be classified; do not leave a revoked card up meanwhile.
+	if identityChanged || artSourceChanged || needsClassification || resolverConfigChanged || browserRetry || unhidden {
+		// Clear a revoked card while the browser replacement is being classified.
 		if revoked && cur.Source == "browser" && (lastSend.IsZero() || now.Sub(lastSend) >= time.Duration(cfg.Presence.MinUpdateSecs)*time.Second) {
 			e.clear(now, "")
 		}
@@ -428,8 +448,8 @@ func (e *Engine) step(now time.Time) {
 		return
 	}
 	e.mu.Lock()
-	classification := e.browserCache[browserIdentity(*cur)]
-	pending := cur.Source == "browser" && (e.classifyPending || classification.Service != cur.Service || classification.VideoID != cur.VideoID || classification.Channel != cur.Channel)
+	pending := e.browserClassificationPendingLocked(cur)
+	unhideArtPending := e.unhideArtPending
 	shouldRefreshLocal := !pending && !e.classifyPending && !e.artPending && e.Art != nil && cur.Thumb != nil && !e.thumbSettled && !e.localArtPending &&
 		(!e.thumbHad || (e.thumbRetries < 3 && !e.thumbRetryAt.IsZero() && !now.Before(e.thumbRetryAt)))
 	e.mu.Unlock()
@@ -438,6 +458,9 @@ func (e *Engine) step(now time.Time) {
 		if revoked && (lastSend.IsZero() || now.Sub(lastSend) >= time.Duration(cfg.Presence.MinUpdateSecs)*time.Second) {
 			e.clear(now, "")
 		}
+		return
+	}
+	if unhideArtPending {
 		return
 	}
 	if shouldRefreshLocal {
@@ -488,6 +511,11 @@ func identityOf(t *player.Track) string {
 		id += "\x00" + t.AppID
 	}
 	return id
+}
+
+func (e *Engine) browserClassificationPendingLocked(t *player.Track) bool {
+	return t.Source == "browser" && (e.classifyPending ||
+		e.browserCache[browserIdentity(*t)] != (browserClassification{Service: t.Service, VideoID: t.VideoID, Channel: t.Channel}))
 }
 
 func browserIdentity(t player.Track) string {
@@ -909,6 +937,17 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string, now ti
 			classification = previous
 			retained = true
 		}
+		e.mu.Lock()
+		stale := e.artGeneration != generation || player.IsHidden(t, e.Cfg.Get().Sources.Hidden)
+		if stale && e.artGeneration == generation {
+			e.artPending = false
+			e.classifyPending = false
+			e.unhideArtPending = false
+		}
+		e.mu.Unlock()
+		if stale {
+			return
+		}
 		lookup := e.Art.Resolve(art.Track{
 			Source: t.Source, Title: t.Title, Artist: t.Artist, Album: t.Album,
 			ArtURL: t.ArtURL, Thumb: t.Thumb,
@@ -967,8 +1006,9 @@ func (e *Engine) resolveArtAsync(t player.Track, prefer, identity string, now ti
 		e.mu.Lock()
 		if e.artGeneration == generation {
 			e.artPending = false
+			e.unhideArtPending = false
 		}
-		current := e.artGeneration == generation && artworkConfigKey(e.Cfg.Get()) == resolverKey && e.cur != nil && identityOf(e.cur) == identity
+		current := e.artGeneration == generation && artworkConfigKey(e.Cfg.Get()) == resolverKey && e.cur != nil && identityOf(e.cur) == identity && !player.IsHidden(*e.cur, e.Cfg.Get().Sources.Hidden)
 		if current {
 			if t.Source == "browser" {
 				if e.browserCache == nil || len(e.browserCache) >= 16 {
@@ -1077,8 +1117,10 @@ func (e *Engine) Status() Status {
 		card := e.test.card
 		s.TestCard = &card
 	}
+	var cfg *config.Config
 	if e.Cfg != nil {
-		s.SmallImage = e.Cfg.Get().Discord.SmallImage
+		cfg = e.Cfg.Get()
+		s.SmallImage = cfg.Discord.SmallImage
 	}
 	if paused, until := e.pausedLocked(time.Now()); paused {
 		s.Paused = true
@@ -1092,8 +1134,10 @@ func (e *Engine) Status() Status {
 		s.Source = e.cur.Source
 		s.Service = serviceName(e.cur)
 		cfgType := ""
-		if e.Cfg != nil {
-			cfgType = e.Cfg.Get().Presence.Type
+		if cfg != nil {
+			cfgType = cfg.Presence.Type
+			s.HiddenMatches = player.MatchingHiddenRules(*e.cur, cfg.Sources.Hidden)
+			s.Hidden = len(s.HiddenMatches) > 0
 		}
 		s.ActivityType = trackActivityType(e.cur, cfgType)
 		s.Title = e.cur.Title
@@ -1101,7 +1145,28 @@ func (e *Engine) Status() Status {
 		s.Album = e.cur.Album
 		s.Elapsed = e.cur.ElapsedSec(now)
 		s.Duration = e.cur.DurationSec
-		s.Hidden = e.Cfg != nil && player.IsHidden(*e.cur, e.Cfg.Get().Sources.Hidden)
+	}
+	switch {
+	case e.cur == nil:
+		s.PublishReason = "idle"
+	case e.lastErr != "":
+		s.PublishReason = "error"
+	case s.Paused:
+		s.PublishReason = "paused_sharing"
+	case s.Hidden:
+		s.PublishReason = "hidden"
+	case e.browserClassificationPendingLocked(e.cur):
+		s.PublishReason = "pending_classification"
+	case !e.cur.Playing && cfg != nil && (cfg.Presence.PausedMode == "hide" || cfg.Presence.PausedMode == "clear"):
+		s.PublishReason = "paused_playback"
+	case e.unhideArtPending:
+		s.PublishReason = "debouncing"
+	case !s.Connected:
+		s.PublishReason = "discord_disconnected"
+	case e.published != nil && !e.cleared && e.test.card.State != "shown" && e.sentID == identityOf(e.cur):
+		s.PublishReason = "publishing"
+	default:
+		s.PublishReason = "debouncing"
 	}
 	return s
 }

@@ -27,12 +27,13 @@ const spotifyCallbackPath = "/spotify/callback"
 
 // spotifyState is the Web API connection as the panel sees it on every state tick.
 type spotifyState struct {
-	Available   bool   `json:"available"`
-	Connected   bool   `json:"connected"`
-	Waiting     bool   `json:"waiting"`
-	ClientID    string `json:"client_id,omitempty"`
-	RedirectURI string `json:"redirect_uri,omitempty"`
-	Error       string `json:"error,omitempty"`
+	Available   bool       `json:"available"`
+	Connected   bool       `json:"connected"`
+	Waiting     bool       `json:"waiting"`
+	ClientID    string     `json:"client_id,omitempty"`
+	RedirectURI string     `json:"redirect_uri,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	RetryAfter  *time.Time `json:"retry_after,omitempty"`
 }
 
 type stateResponse struct {
@@ -47,18 +48,33 @@ func (d Deps) spotifyAvailable() bool {
 }
 
 func (d Deps) spotifyState() spotifyState {
-	s := spotifyState{Available: d.spotifyAvailable()}
-	if !s.Available {
-		return s
+	if !d.spotifyAvailable() {
+		return spotifyState{}
 	}
+	return d.spotifyStateFor(d.Spotify)
+}
+
+type spotifyPollerState interface {
+	Running() bool
+	Err() string
+	RetryAfter() time.Time
+}
+
+func (d Deps) spotifyStateFor(poller spotifyPollerState) spotifyState {
+	s := spotifyState{Available: true}
 	s.ClientID = d.Cfg.Get().Spotify.ClientID
 	s.RedirectURI = d.RedirectBase + spotifyCallbackPath
-	s.Connected = d.Spotify.Running()
+	s.Connected = poller.Running()
 	link := d.SpotifyLink.Status()
 	s.Waiting = link.Waiting
 	s.Error = link.Error
 	if s.Connected && s.Error == "" {
-		s.Error = d.Spotify.Err()
+		s.Error = poller.Err()
+	}
+	if s.Connected {
+		if until := poller.RetryAfter(); until.After(time.Now()) {
+			s.RetryAfter = &until
+		}
 	}
 	return s
 }

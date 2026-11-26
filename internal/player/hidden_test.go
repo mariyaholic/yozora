@@ -2,7 +2,10 @@
 
 package player
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestHiddenRuleMatching(t *testing.T) {
 	track := Track{Title: "  Night Walk (Live) ", Artist: "Mira"}
@@ -48,5 +51,33 @@ func TestHiddenRuleSame(t *testing.T) {
 	}
 	if (HiddenRule{Artist: "Mira"}).Same(HiddenRule{Title: "Mira"}) {
 		t.Error("artist and title rules compare equal")
+	}
+}
+
+func TestMatchingHiddenRules(t *testing.T) {
+	track := Track{Artist: "Mira", Title: "Night Walk (Live)"}
+	exact := HiddenRule{Artist: " mira ", Title: "night walk (live)"}
+	artist := HiddenRule{Artist: "Mira"}
+	title := HiddenRule{Title: "Night Walk (Live)"}
+	wildcard := HiddenRule{Title: "* (Live)"}
+	other := HiddenRule{Artist: "Mira", Title: "Day Walk"}
+	for _, tc := range []struct {
+		name  string
+		rules []HiddenRule
+		want  []HiddenRule
+	}{
+		{"no rules", nil, nil},
+		{"no matches", []HiddenRule{other, {Title: "*"}}, nil},
+		{"exact", []HiddenRule{other, exact}, []HiddenRule{exact}},
+		{"artist only", []HiddenRule{artist, other}, []HiddenRule{artist}},
+		{"title only", []HiddenRule{title, other}, []HiddenRule{title}},
+		{"wildcard", []HiddenRule{wildcard, other}, []HiddenRule{wildcard}},
+		{"multiple matches", []HiddenRule{wildcard, other, title, exact, artist}, []HiddenRule{wildcard, title, exact, artist}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := MatchingHiddenRules(track, tc.rules); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("MatchingHiddenRules = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
