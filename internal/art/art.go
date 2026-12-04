@@ -18,52 +18,35 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-type Lookup struct {
-	DiscordURL string
-	ImageURL   string
-	ListenURL  string
-	Via        string
-}
-
-type Resolver struct {
-	httpClient *http.Client
-	cacheDir   string
-	cacheMax   int64
-	baseURL    string
-	// Catalog endpoints; tests point them at fakes.
-	itunesURL string
-	deezerURL string
-
-	mu          sync.Mutex
-	country     string
-	itu         map[string]ituEntry
-	files       map[string]int64
-	cacheWarned bool
-	insrt       sync.Once
-	defOnce     sync.Once
-	defURL      string
-}
-
+type Lookup struct{ DiscordURL, ImageURL, ListenURL, Via string }
 type ituEntry struct {
 	l   Lookup
 	exp time.Time
+}
+type Resolver struct {
+	httpClient                                       *http.Client
+	cacheDir, baseURL, itunesURL, deezerURL, country string
+	cacheMax                                         int64
+	mu                                               sync.Mutex
+	itu                                              map[string]ituEntry
+	files                                            map[string]int64
+	cacheWarned                                      bool
+	insrt, defOnce                                   sync.Once
+	defURL                                           string
 }
 
 func New(cacheDir string, cacheMaxBytes int64) *Resolver {
 	return &Resolver{
 		httpClient: &http.Client{Timeout: 8 * time.Second},
-		itunesURL:  "https://itunes.apple.com/search",
-		deezerURL:  "https://api.deezer.com/search",
-		country:    DefaultCountry,
-		cacheDir:   cacheDir,
-		cacheMax:   cacheMaxBytes,
-		itu:        map[string]ituEntry{},
-		files:      map[string]int64{},
+		itunesURL:  "https://itunes.apple.com/search", deezerURL: "https://api.deezer.com/search",
+		country: DefaultCountry, cacheDir: cacheDir, cacheMax: cacheMaxBytes,
+		itu: map[string]ituEntry{}, files: map[string]int64{},
 	}
 }
 
@@ -72,12 +55,6 @@ func keyOf(parts ...string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Cache bookkeeping is bounded even when the directory contains many tiny files.
-const maxCachedFiles = 4096
-
-// initCache accounts for thumbnails left by an earlier run. Read in batches and
-// trim as we go, so even a large pre-existing directory does not become a
-// permanent in-memory index. The generated default image is not a thumbnail.
 func (r *Resolver) initCache() {
 	r.insrt.Do(func() {
 		dir, err := os.Open(r.cacheDir)
@@ -91,8 +68,7 @@ func (r *Resolver) initCache() {
 		for {
 			entries, err := dir.ReadDir(64)
 			for _, entry := range entries {
-				name := entry.Name()
-				ext := filepath.Ext(name)
+				name, ext := entry.Name(), filepath.Ext(entry.Name())
 				stem := strings.TrimSuffix(name, ext)
 				if entry.IsDir() || (ext != ".png" && ext != ".jpg" && ext != ".webp") || len(stem) != 40 {
 					continue
@@ -100,8 +76,7 @@ func (r *Resolver) initCache() {
 				if _, err := hex.DecodeString(stem); err != nil {
 					continue
 				}
-				info, infoErr := entry.Info()
-				if infoErr != nil {
+				if info, infoErr := entry.Info(); infoErr != nil {
 					if !os.IsNotExist(infoErr) {
 						r.warnCacheLocked(infoErr)
 					}
@@ -127,11 +102,8 @@ func (r *Resolver) warnCacheLocked(err error) {
 	}
 }
 
-func (r *Resolver) trimLocked() { r.trimLockedLimit(maxCachedFiles, os.Remove) }
+func (r *Resolver) trimLocked() { r.trimLockedLimit(4096, os.Remove) }
 
-// Failed eviction cannot be counted as freed disk space, but retaining every
-// failed victim would make the bookkeeping unbounded. Drop it from the index
-// after warning; the directory may therefore exceed the configured budget.
 func (r *Resolver) trimLockedLimit(limit int, remove func(string) error) {
 	type ent struct {
 		name string
@@ -145,8 +117,7 @@ func (r *Resolver) trimLockedLimit(limit int, remove func(string) error) {
 	if total <= r.cacheMax && len(r.files) <= limit {
 		return
 	}
-	ents := make([]ent, 0, len(r.files))
-	total = 0
+	ents, total := make([]ent, 0, len(r.files)), 0
 	for name := range r.files {
 		if st, err := os.Stat(filepath.Join(r.cacheDir, name)); err == nil {
 			ents = append(ents, ent{name, st.ModTime(), st.Size()})
@@ -166,61 +137,43 @@ func (r *Resolver) trimLockedLimit(limit int, remove func(string) error) {
 		if err := remove(filepath.Join(r.cacheDir, e.name)); err != nil && !os.IsNotExist(err) {
 			r.warnCacheLocked(err)
 		}
-		// total now describes tracked files, not bytes successfully removed.
 		total -= e.sz
 		delete(r.files, e.name)
 	}
 }
 
 type Track struct {
-	Source string
-	Title  string
-	Artist string
-	Album  string
-	ArtURL string
-	Thumb  func() ([]byte, error)
+	Source, Title, Artist, Album, ArtURL string
+	Thumb                                func() ([]byte, error)
 }
 
 func (r *Resolver) Resolve(t Track, prefer string) Lookup {
-
 	if t.Source == "youtubemusic" {
-		l := r.localArt(t, keyOf(t.Source, t.Title, t.Artist, t.Album))
-		l.DiscordURL = YouTubeMusicSymbolURL
-		if l.ImageURL == "" {
-			l.Via = "symbol"
-		}
-		return l
+		return r.ResolveLocal(t)
 	}
 	if t.ArtURL != "" {
 		return Lookup{ImageURL: t.ArtURL, Via: "spotify"}
 	}
 	key := keyOf(t.Source, t.Title, t.Artist, t.Album)
-
 	if t.Source == "browser" {
 		if l := r.localArt(t, key); l.ImageURL != "" {
 			return l
 		}
 		return Lookup{Via: "default"}
 	}
+	first, second := func() Lookup { return r.catalogArt(t, key) }, func() Lookup { return r.localArt(t, key) }
 	if prefer == "smtc" {
-		if l := r.localArt(t, key); l.ImageURL != "" {
-			return l
-		}
-		if l := r.catalogArt(t, key); l.ImageURL != "" {
-			return l
-		}
-	} else {
-		if l := r.catalogArt(t, key); l.ImageURL != "" {
-			return l
-		}
-		if l := r.localArt(t, key); l.ImageURL != "" {
-			return l
-		}
+		first, second = second, first
+	}
+	if l := first(); l.ImageURL != "" {
+		return l
+	}
+	if l := second(); l.ImageURL != "" {
+		return l
 	}
 	return Lookup{Via: "default"}
 }
 
-// ResolveLocal reads only the local SMTC thumbnail without calling catalog APIs.
 func (r *Resolver) ResolveLocal(t Track) Lookup {
 	l := r.localArt(t, keyOf(t.Source, t.Title, t.Artist, t.Album))
 	if t.Source == "youtubemusic" {
@@ -232,7 +185,6 @@ func (r *Resolver) ResolveLocal(t Track) Lookup {
 	return l
 }
 
-// catalogArt asks iTunes first and Deezer only when iTunes has nothing.
 func (r *Resolver) catalogArt(t Track, key string) Lookup {
 	if l := r.itunesArt(t, key); l.ImageURL != "" {
 		return l
@@ -256,16 +208,13 @@ func (r *Resolver) localArt(t Track, key string) Lookup {
 		ext = ".webp"
 	}
 	name := key + ext
-	if int64(len(data)) > r.cacheMax {
-		return Lookup{}
-	}
-	if err := os.MkdirAll(r.cacheDir, 0o755); err != nil {
+	if int64(len(data)) > r.cacheMax || os.MkdirAll(r.cacheDir, 0o755) != nil {
 		return Lookup{}
 	}
 	r.initCache()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := os.WriteFile(filepath.Join(r.cacheDir, name), data, 0o644); err == nil {
+	if os.WriteFile(filepath.Join(r.cacheDir, name), data, 0o644) == nil {
 		r.files[name] = int64(len(data))
 		r.trimLocked()
 		if _, ok := r.files[name]; ok {
@@ -275,20 +224,24 @@ func (r *Resolver) localArt(t Track, key string) Lookup {
 	return Lookup{}
 }
 
+func (r *Resolver) cachedLookup(key string) (Lookup, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.itu[key]; ok && time.Now().Before(e.exp) {
+		return e.l, true
+	}
+	return Lookup{}, false
+}
+
 func (r *Resolver) itunesArt(t Track, key string) Lookup {
 	if strings.TrimSpace(t.Title) == "" {
 		return Lookup{}
 	}
-	// The store is regional, so the same song can hit in one country and miss in another.
 	country := r.Country()
 	key = keyOf("itunes", country, key)
-	r.mu.Lock()
-	if e, ok := r.itu[key]; ok && time.Now().Before(e.exp) {
-		r.mu.Unlock()
-		return e.l
+	if l, ok := r.cachedLookup(key); ok {
+		return l
 	}
-	r.mu.Unlock()
-
 	rawTerm := strings.TrimSpace(t.Title + " " + t.Artist)
 	l, ok := r.queryITunes(rawTerm, country)
 	if !ok {
@@ -296,9 +249,7 @@ func (r *Resolver) itunesArt(t Track, key string) Lookup {
 	}
 	if l.ImageURL == "" {
 		if cleaned := cleanCatalogTerm(t.Title, t.Artist); cleaned != "" && cleaned != rawTerm {
-			var ok2 bool
-			l, ok2 = r.queryITunes(cleaned, country)
-			if !ok2 {
+			if l, ok = r.queryITunes(cleaned, country); !ok {
 				return Lookup{}
 			}
 		}
@@ -307,40 +258,39 @@ func (r *Resolver) itunesArt(t Track, key string) Lookup {
 	return l
 }
 
-func (r *Resolver) queryITunes(term, country string) (Lookup, bool) {
-	q := url.Values{}
-	q.Set("term", term)
-	q.Set("media", "music")
-	q.Set("limit", "1")
-	q.Set("country", country)
-	req, err := http.NewRequest(http.MethodGet, r.itunesURL+"?"+q.Encode(), nil)
+func (r *Resolver) getJSON(rawURL, label string, dst any) bool {
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
-		return Lookup{}, false
+		return false
 	}
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		log.Printf("art: itunes: %v", err)
-		return Lookup{}, false
+		log.Printf("art: %s: %v", label, err)
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("art: itunes: status %d", resp.StatusCode)
-		return Lookup{}, false
+		log.Printf("art: %s: status %d", label, resp.StatusCode)
+		return false
 	}
+	return json.NewDecoder(resp.Body).Decode(dst) == nil
+}
+
+func (r *Resolver) queryITunes(term, country string) (Lookup, bool) {
+	q := url.Values{"term": {term}, "media": {"music"}, "limit": {"1"}, "country": {country}}
 	var out struct {
 		Results []struct {
 			ArtworkURL100 string `json:"artworkUrl100"`
 			TrackViewURL  string `json:"trackViewUrl"`
 		} `json:"results"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if !r.getJSON(r.itunesURL+"?"+q.Encode(), "itunes", &out) {
 		return Lookup{}, false
 	}
 	if len(out.Results) > 0 {
 		if raw := strings.TrimSpace(out.Results[0].ArtworkURL100); raw != "" {
 			if u, err := url.Parse(raw); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
-				big := strings.Replace(raw, "100x100bb", "600x600bb", 1)
-				return Lookup{ImageURL: big, ListenURL: out.Results[0].TrackViewURL, Via: "itunes"}, true
+				return Lookup{ImageURL: strings.Replace(raw, "100x100bb", "600x600bb", 1), ListenURL: out.Results[0].TrackViewURL, Via: "itunes"}, true
 			}
 		}
 	}
@@ -364,8 +314,7 @@ func (r *Resolver) remember(key string, l Lookup) {
 func (r *Resolver) StartServer(port int) (string, error) {
 	_ = os.MkdirAll(r.cacheDir, 0o755)
 	r.initCache()
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	ln, err := net.Listen("tcp", addr)
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return "", err
 	}
@@ -379,37 +328,31 @@ func (r *Resolver) StartServer(port int) (string, error) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		http.ServeFile(w, req, filepath.Join(r.cacheDir, name))
 	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
-	r.baseURL = "http://127.0.0.1:" + itoa(ln.Addr().(*net.TCPAddr).Port)
+	go func() { _ = (&http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}).Serve(ln) }()
+	r.baseURL = "http://127.0.0.1:" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 	return r.baseURL, nil
 }
-
-func itoa(n int) string { return fmt.Sprintf("%d", n) }
 
 func (r *Resolver) DefaultURL() string {
 	if r.baseURL == "" {
 		return ""
 	}
 	r.defOnce.Do(func() {
-		name := "default.png"
-		p := filepath.Join(r.cacheDir, name)
+		p := filepath.Join(r.cacheDir, "default.png")
 		if _, err := os.Stat(p); err != nil {
 			img := image.NewRGBA(image.Rect(0, 0, 512, 512))
-
 			for y := 0; y < 512; y++ {
 				for x := 0; x < 512; x++ {
 					v := uint8(38 + (x+y)*90/1024)
-					img.Set(x, y, color.RGBA{R: 212 - v/3, G: 168 - v/3, B: 67, A: 255})
+					img.Set(x, y, color.RGBA{212 - v/3, 168 - v/3, 67, 255})
 				}
 			}
-			f, err := os.Create(p)
-			if err == nil {
+			if f, err := os.Create(p); err == nil {
 				_ = png.Encode(f, img)
-				f.Close()
+				_ = f.Close()
 			}
 		}
-		r.defURL = r.baseURL + "/art/" + name
+		r.defURL = r.baseURL + "/art/default.png"
 	})
 	return r.defURL
 }
