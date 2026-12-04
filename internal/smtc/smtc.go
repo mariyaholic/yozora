@@ -18,79 +18,79 @@ const (
 	classManager    = "Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager"
 	classDataReader = "Windows.Storage.Streams.DataReader"
 
-	iidStatics      = "2050c4ee-11a0-57de-aed7-c97c70338245"
-	iidManager      = "cace8eac-e86e-504a-ab31-5ff8ff1bce49"
-	iidSession      = "7148c835-9b14-5ae2-ab85-dc9b1c14e1a8"
-	iidMediaProps   = "68856cf6-adb4-54b2-ac16-05837907acb6"
-	iidPlaybackInfo = "94b4b6cf-e8ba-51ad-87a7-c10ade106127"
-	iidTimeline     = "ede34136-6f25-588d-8ecf-ea5b6735aaa5"
-	iidRASRef       = "33ee3134-1dd6-4e3a-8067-d1c162e8642b"
-	iidRAS          = "905a0fe1-bc53-11df-8c49-001e4fc686da"
-	iidDataRdrFac   = "d7527847-57da-4e15-914c-06806699a098"
-	iidRASWCT       = "cc254827-4b3d-438f-9232-10c76bc7e038"
-)
+	iidStatics    = "2050c4ee-11a0-57de-aed7-c97c70338245"
+	iidManager    = "cace8eac-e86e-504a-ab31-5ff8ff1bce49"
+	iidSession    = "7148c835-9b14-5ae2-ab85-dc9b1c14e1a8"
+	iidMediaProps = "68856cf6-adb4-54b2-ac16-05837907acb6"
+	iidRAS        = "905a0fe1-bc53-11df-8c49-001e4fc686da"
+	iidDataRdrFac = "d7527847-57da-4e15-914c-06806699a098"
+	iidRASWCT     = "cc254827-4b3d-438f-9232-10c76bc7e038"
 
-const (
-	StatusClosed = 0
-	StatusOpened = 1
-	StatusChang  = 2
-	StatusStop   = 3
-	StatusPlay   = 4
-	StatusPaused = 5
+	StatusClosed        = 0
+	StatusOpened        = 1
+	StatusChang         = 2
+	StatusStop          = 3
+	StatusPlay          = 4
+	StatusPaused        = 5
+	DefaultIdleInterval = 5 * time.Second
+	DefaultIdleAfter    = time.Minute
 )
 
 var (
-	iidAsyncOpManager = sync.OnceValue(func() *wrt.GUID {
-		return wrt.AsyncOperationIID(wrt.SigClass("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager", iidManager))
-	})
+	statusNames          = [...]string{"closed", "opened", "changing", "stopped", "playing", "paused"}
+	iidAsyncOpManager    = sync.OnceValue(func() *wrt.GUID { return wrt.AsyncOperationIID(wrt.SigClass(classManager, iidManager)) })
 	iidAsyncOpMediaProps = sync.OnceValue(func() *wrt.GUID {
 		return wrt.AsyncOperationIID(wrt.SigClass("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties", iidMediaProps))
 	})
-	iidAsyncOpRASWCT = sync.OnceValue(func() *wrt.GUID {
-		return wrt.AsyncOperationIID(wrt.SigInterface(iidRASWCT))
-	})
-	iidAsyncOpU32 = sync.OnceValue(func() *wrt.GUID {
-		return wrt.AsyncOperationIID(wrt.SigU32())
-	})
+	iidAsyncOpRASWCT = sync.OnceValue(func() *wrt.GUID { return wrt.AsyncOperationIID(wrt.SigInterface(iidRASWCT)) })
+	iidAsyncOpU32    = sync.OnceValue(func() *wrt.GUID { return wrt.AsyncOperationIID(wrt.SigU32()) })
 	iidVectorSession = sync.OnceValue(func() *wrt.GUID {
 		return wrt.VectorViewIID(wrt.SigClass("Windows.Media.Control.GlobalSystemMediaTransportControlsSession", iidSession))
 	})
+	managerStatics    factoryCache
+	dataReaderStatics factoryCache
 )
 
 type Track struct {
-	AppID       string
-	Title       string
-	Subtitle    string
-	Artist      string
-	AlbumTitle  string
-	AlbumArtist string
-	TrackNumber int32
-	Playing     bool
-	Status      int32
-
-	PositionSec float64
-	StartSec    float64
-	DurationSec float64
-	LastUpdated time.Time
-
-	Thumb func() ([]byte, error)
+	AppID, Title, Subtitle, Artist, AlbumTitle, AlbumArtist string
+	TrackNumber                                             int32
+	Playing                                                 bool
+	Status                                                  int32
+	PositionSec, StartSec, DurationSec                      float64
+	LastUpdated                                             time.Time
+	Thumb                                                   func() ([]byte, error)
 }
 
 func (t Track) StatusName() string {
-	switch t.Status {
-	case StatusPlay:
-		return "playing"
-	case StatusPaused:
-		return "paused"
-	case StatusStop:
-		return "stopped"
-	case StatusOpened:
-		return "opened"
-	case StatusChang:
-		return "changing"
-	default:
-		return "closed"
+	if t.Status >= 0 && int(t.Status) < len(statusNames) {
+		return statusNames[t.Status]
 	}
+	return "closed"
+}
+
+type idleBackoff struct {
+	active, idle, after time.Duration
+	quietSince          time.Time
+	slow                bool
+}
+
+func (b *idleBackoff) observe(now time.Time, busy bool) (time.Duration, bool) {
+	if busy || b.idle <= b.active {
+		was := b.slow
+		b.quietSince, b.slow = time.Time{}, false
+		return b.active, was
+	}
+	if b.quietSince.IsZero() {
+		b.quietSince = now
+	}
+	if !b.slow && now.Sub(b.quietSince) >= b.after {
+		b.slow = true
+		return b.idle, true
+	}
+	if b.slow {
+		return b.idle, false
+	}
+	return b.active, false
 }
 
 type Manager struct {
@@ -98,13 +98,6 @@ type Manager struct {
 	mgr *wrt.Object
 }
 
-// factoryCache memoizes a WinRT activation-factory lookup. RoGetActivationFactory
-// builds an HSTRING and crosses into the WinRT activation layer on every call,
-// while a class's factory is process-stable, so resolving it more than once only
-// costs time. Only success is cached: a transient activation failure is still
-// retried by the next Connect, exactly as it was before.
-//
-// It is a named type so the memoization can be tested without invoking WinRT.
 type factoryCache struct {
 	mu   sync.Mutex
 	obj  *wrt.Object
@@ -125,14 +118,24 @@ func (c *factoryCache) get(load func() (*wrt.Object, error)) (*wrt.Object, error
 	return obj, nil
 }
 
-// managerStatics holds the SMTC manager activation factory for the life of the
-// process, so it is deliberately never released.
-var managerStatics factoryCache
+func (c *factoryCache) getFactory(class, iid string) (*wrt.Object, error) {
+	return c.get(func() (*wrt.Object, error) { return wrt.GetActivationFactory(class, wrt.MustGUID(iid)) })
+}
 
-func managerFactory() (*wrt.Object, error) {
-	return managerStatics.get(func() (*wrt.Object, error) {
-		return wrt.GetActivationFactory(classManager, wrt.MustGUID(iidStatics))
-	})
+func awaitObject(obj *wrt.Object, slot int, timeout time.Duration, iid *wrt.GUID, label string) (*wrt.Object, error) {
+	op, err := wrt.CallAsync(obj, slot, timeout)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", label, err)
+	}
+	defer op.Release()
+	var raw unsafe.Pointer
+	if err := wrt.GetResults(op, iid, unsafe.Pointer(&raw)); err != nil {
+		return nil, fmt.Errorf("%s results: %w", label, err)
+	}
+	if raw == nil {
+		return nil, fmt.Errorf("%s: null", label)
+	}
+	return wrt.NewObject(raw), nil
 }
 
 func Connect() (*Manager, error) {
@@ -140,23 +143,15 @@ func Connect() (*Manager, error) {
 	if err := wrt.ComInit(); err != nil {
 		return nil, err
 	}
-	statics, err := managerFactory()
+	statics, err := managerStatics.getFactory(classManager, iidStatics)
 	if err != nil {
 		return nil, err
 	}
-	op, err := wrt.CallAsync(statics, 6, 5*time.Second)
+	mgr, err := awaitObject(statics, 6, 5*time.Second, iidAsyncOpManager(), "smtc: RequestAsync")
 	if err != nil {
-		return nil, fmt.Errorf("smtc: RequestAsync: %w", err)
+		return nil, err
 	}
-	defer op.Release()
-	var raw unsafe.Pointer
-	if err := wrt.GetResults(op, iidAsyncOpManager(), unsafe.Pointer(&raw)); err != nil {
-		return nil, fmt.Errorf("smtc: GetResults(manager): %w", err)
-	}
-	if raw == nil {
-		return nil, fmt.Errorf("smtc: manager is null")
-	}
-	return &Manager{mgr: wrt.NewObject(raw)}, nil
+	return &Manager{mgr: mgr}, nil
 }
 
 func (m *Manager) Close() {
@@ -172,20 +167,14 @@ func (m *Manager) Close() {
 }
 
 type Watcher struct {
-	Interval time.Duration
-	// IdleInterval replaces Interval after IdleAfter with no media session.
-	// An IdleInterval no longer than Interval disables the slowdown.
-	IdleInterval time.Duration
-	IdleAfter    time.Duration
-	Out          chan []Track
-
-	onErr func(error)
+	Interval, IdleInterval, IdleAfter time.Duration
+	Out                               chan []Track
+	onErr                             func(error)
 }
 
 func NewWatcher(interval time.Duration) *Watcher {
 	return &Watcher{Interval: interval, IdleInterval: DefaultIdleInterval, IdleAfter: DefaultIdleAfter, Out: make(chan []Track, 1)}
 }
-
 func (w *Watcher) OnError(f func(error)) { w.onErr = f }
 
 func publishLatest(out chan []Track, tracks []Track) {
@@ -194,7 +183,6 @@ func publishLatest(out chan []Track, tracks []Track) {
 		return
 	default:
 	}
-
 	select {
 	case <-out:
 	default:
@@ -207,10 +195,7 @@ func publishLatest(out chan []Track, tracks []Track) {
 
 func (w *Watcher) Run(ctx context.Context) {
 	runtime.LockOSThread()
-	for {
-		if ctx.Err() != nil {
-			return
-		}
+	for ctx.Err() == nil {
 		m, err := Connect()
 		if err != nil {
 			if w.onErr != nil {
@@ -223,38 +208,26 @@ func (w *Watcher) Run(ctx context.Context) {
 			}
 			continue
 		}
-		tick := time.NewTicker(w.Interval)
-		idle := idleBackoff{active: w.Interval, idle: w.IdleInterval, after: w.IdleAfter}
-		run := func() {
-			defer tick.Stop()
-			for {
-				if ctx.Err() != nil {
-					return
+		tick, idle := time.NewTicker(w.Interval), idleBackoff{active: w.Interval, idle: w.IdleInterval, after: w.IdleAfter}
+		for ctx.Err() == nil {
+			tracks, err := m.Sessions()
+			if err != nil {
+				if w.onErr != nil {
+					w.onErr(err)
 				}
-
-				tracks, err := m.Sessions()
-				if err != nil {
-					if w.onErr != nil {
-						w.onErr(err)
-					}
-					return
-				}
-				publishLatest(w.Out, tracks)
-				if d, changed := idle.observe(time.Now(), len(tracks) > 0); changed {
-					tick.Reset(d)
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-tick.C:
-				}
+				break
+			}
+			publishLatest(w.Out, tracks)
+			if d, changed := idle.observe(time.Now(), len(tracks) > 0); changed {
+				tick.Reset(d)
+			}
+			select {
+			case <-ctx.Done():
+			case <-tick.C:
 			}
 		}
-		run()
+		tick.Stop()
 		m.Close()
-		if ctx.Err() != nil {
-			return
-		}
 	}
 }
 
@@ -264,57 +237,39 @@ func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
 	if err := wrt.ComInit(); err != nil {
 		return nil, err
 	}
-	op, err := wrt.CallAsync(ref, 6, 5*time.Second)
+	stream, err := awaitObject(ref, 6, 5*time.Second, iidAsyncOpRASWCT(), "smtc thumb: open")
 	if err != nil {
-		return nil, fmt.Errorf("smtc thumb: open: %w", err)
+		return nil, err
 	}
-	defer op.Release()
-	var stRaw unsafe.Pointer
-	if err := wrt.GetResults(op, iidAsyncOpRASWCT(), unsafe.Pointer(&stRaw)); err != nil {
-		return nil, fmt.Errorf("smtc thumb: results: %w", err)
-	}
-	if stRaw == nil {
-		return nil, fmt.Errorf("smtc thumb: null stream")
-	}
-	stream := wrt.NewObject(stRaw)
 	defer stream.Release()
-
 	ras, err := stream.QueryInterface(wrt.MustGUID(iidRAS))
 	if err != nil {
 		return nil, fmt.Errorf("smtc thumb: QI IRandomAccessStream: %w", err)
 	}
 	defer ras.Release()
-
-	const maxThumbSize = 16 << 20
 	size, err := wrt.CallU64Getter(ras, 6)
-	if err != nil {
-		return nil, fmt.Errorf("smtc thumb: size: %w", err)
+	if err != nil || size == 0 || size > 16<<20 {
+		return nil, fmt.Errorf("smtc thumb: bad size %d: %w", size, err)
 	}
-	if size == 0 || size > maxThumbSize {
-		return nil, fmt.Errorf("smtc thumb: bad size %d", size)
-	}
-	var inRaw unsafe.Pointer
+	var inRaw, rdrRaw unsafe.Pointer
 	if _, err := wrt.VtCall(ras, 8, 0, uintptr(unsafe.Pointer(&inRaw))); err != nil || inRaw == nil {
 		return nil, fmt.Errorf("smtc thumb: input stream: %w", err)
 	}
 	inStream := wrt.NewObject(inRaw)
 	defer inStream.Release()
-
-	factory, err := dataReaderFactory()
+	factory, err := dataReaderStatics.getFactory(classDataReader, iidDataRdrFac)
 	if err != nil {
 		return nil, err
 	}
-	var rdrRaw unsafe.Pointer
 	if _, err := wrt.VtCall(factory, 6, inStream.RawPtr(), uintptr(unsafe.Pointer(&rdrRaw))); err != nil || rdrRaw == nil {
 		return nil, fmt.Errorf("smtc thumb: CreateDataReader: %w", err)
 	}
 	reader := wrt.NewObject(rdrRaw)
 	defer reader.Release()
-
 	buf := make([]byte, 0, size)
 	for uint64(len(buf)) < size {
-		remaining := size - uint64(len(buf))
-		op2, err := wrt.CallAsyncObj(reader, 29, uintptr(remaining), 5*time.Second)
+		rem := size - uint64(len(buf))
+		op2, err := wrt.CallAsyncObj(reader, 29, uintptr(rem), 5*time.Second)
 		if err != nil {
 			return nil, fmt.Errorf("smtc thumb: load: %w", err)
 		}
@@ -327,7 +282,7 @@ func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
 		if loaded == 0 {
 			break
 		}
-		if uint64(loaded) > remaining {
+		if uint64(loaded) > rem {
 			return nil, fmt.Errorf("smtc thumb: bad loaded %d", loaded)
 		}
 		chunk := make([]byte, loaded)
@@ -340,15 +295,6 @@ func ReadThumbnail(ref *wrt.Object) ([]byte, error) {
 		return nil, fmt.Errorf("smtc thumb: empty")
 	}
 	return buf, nil
-}
-
-// dataReaderStatics holds the DataReader activation factory once activation succeeds.
-var dataReaderStatics factoryCache
-
-func dataReaderFactory() (*wrt.Object, error) {
-	return dataReaderStatics.get(func() (*wrt.Object, error) {
-		return wrt.GetActivationFactory(classDataReader, wrt.MustGUID(iidDataRdrFac))
-	})
 }
 
 func (m *Manager) eachSession(fn func(i uint32, sess *wrt.Object) bool) error {
@@ -365,13 +311,11 @@ func (m *Manager) eachSession(fn func(i uint32, sess *wrt.Object) bool) error {
 		return err
 	}
 	defer vec.Release()
-
 	views, err := vec.QueryInterface(iidVectorSession())
 	if err != nil {
 		return fmt.Errorf("smtc: QI IVectorView<Session>: %w", err)
 	}
 	defer views.Release()
-
 	n, err := wrt.CallU32Getter(views, 7)
 	if err != nil {
 		return err
@@ -404,26 +348,48 @@ func (m *Manager) Sessions() ([]Track, error) {
 	return tracks, err
 }
 
-func (m *Manager) thumbnail(appID string) ([]byte, error) {
+func (m *Manager) thumbnail(appID, title string) ([]byte, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := wrt.ComInit(); err != nil {
 		return nil, err
 	}
-	var data []byte
+	var fallbackData []byte
 	var thumbErr error
 	found := false
 	err := m.eachSession(func(_ uint32, sess *wrt.Object) bool {
-		id, idErr := wrt.CallStringGetter(sess, 6)
-		if idErr != nil || id != appID {
+		if id, idErr := wrt.CallStringGetter(sess, 6); idErr != nil || id != appID {
 			return true
 		}
 		found = true
-		data, thumbErr = readSessionThumbnail(sess)
-		if thumbErr == nil && len(data) > 0 {
+		mp, err := awaitObject(sess, 7, 3*time.Second, iidAsyncOpMediaProps(), "media properties")
+		if err != nil {
+			thumbErr = err
+			return true
+		}
+		sessTitle, _ := wrt.CallStringGetter(mp, 6)
+		ref, err := wrt.CallObjectGetter(mp, 15)
+		mp.Release()
+		if err != nil {
+			thumbErr = err
+			return true
+		}
+		data, err := ReadThumbnail(ref)
+		ref.Release()
+		if err != nil || len(data) == 0 {
+			if err != nil {
+				thumbErr = err
+			}
+			return true
+		}
+		if title != "" && sessTitle == title {
+			fallbackData = data
 			return false
 		}
-		return true
+		if len(fallbackData) == 0 {
+			fallbackData = data
+		}
+		return title != ""
 	})
 	if err != nil {
 		return nil, err
@@ -431,36 +397,13 @@ func (m *Manager) thumbnail(appID string) ([]byte, error) {
 	if !found {
 		return nil, fmt.Errorf("smtc thumb: session %q gone", appID)
 	}
+	if len(fallbackData) > 0 {
+		return fallbackData, nil
+	}
 	if thumbErr != nil {
 		return nil, thumbErr
 	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("smtc thumb: empty")
-	}
-	return data, nil
-}
-
-func readSessionThumbnail(sess *wrt.Object) ([]byte, error) {
-	op, err := wrt.CallAsync(sess, 7, 3*time.Second)
-	if err != nil {
-		return nil, fmt.Errorf("media properties: %w", err)
-	}
-	defer op.Release()
-	var mpRaw unsafe.Pointer
-	if err := wrt.GetResults(op, iidAsyncOpMediaProps(), unsafe.Pointer(&mpRaw)); err != nil {
-		return nil, fmt.Errorf("media properties results: %w", err)
-	}
-	if mpRaw == nil {
-		return nil, fmt.Errorf("media properties: null")
-	}
-	mp := wrt.NewObject(mpRaw)
-	defer mp.Release()
-	ref, err := wrt.CallObjectGetter(mp, 15)
-	if err != nil {
-		return nil, err
-	}
-	defer ref.Release()
-	return ReadThumbnail(ref)
+	return nil, fmt.Errorf("smtc thumb: empty")
 }
 
 func (m *Manager) session(sess *wrt.Object) (Track, error) {
@@ -469,86 +412,56 @@ func (m *Manager) session(sess *wrt.Object) (Track, error) {
 		return Track{}, err
 	}
 	t := Track{AppID: appID}
-
 	if pb, err := wrt.CallObjectGetter(sess, 9); err == nil {
 		t.Status, _ = wrt.CallI32Getter(pb, 7)
 		pb.Release()
 		t.Playing = t.Status == StatusPlay
 	}
-
 	if tp, err := wrt.CallObjectGetter(sess, 8); err == nil {
-		defer tp.Release()
 		start, _ := wrt.CallI64Getter(tp, 6)
 		end, _ := wrt.CallI64Getter(tp, 7)
 		pos, _ := wrt.CallI64Getter(tp, 10)
 		lu, _ := wrt.CallI64Getter(tp, 11)
-		t.StartSec = ticksToSecs(start)
-		t.DurationSec = ticksToSecs(end) - t.StartSec
-		if t.DurationSec < 0 {
-			t.DurationSec = 0
-		}
-		t.PositionSec = ticksToSecs(pos)
-		t.LastUpdated = filetimeToTime(lu)
+		tp.Release()
+		t.StartSec = float64(start) / 1e7
+		t.DurationSec = max(float64(end)/1e7-t.StartSec, 0)
+		t.PositionSec, t.LastUpdated = float64(pos)/1e7, filetimeToTime(lu)
 	}
-
-	op, err := wrt.CallAsync(sess, 7, 3*time.Second)
+	mp, err := awaitObject(sess, 7, 3*time.Second, iidAsyncOpMediaProps(), "media properties")
 	if err != nil {
-		return t, fmt.Errorf("media properties: %w", err)
+		return t, err
 	}
-	defer op.Release()
-	var mpRaw unsafe.Pointer
-	if err := wrt.GetResults(op, iidAsyncOpMediaProps(), unsafe.Pointer(&mpRaw)); err != nil {
-		return t, fmt.Errorf("media properties results: %w", err)
-	}
-	if mpRaw == nil {
-		return t, fmt.Errorf("media properties: null")
-	}
-	mp := wrt.NewObject(mpRaw)
 	defer mp.Release()
-
 	t.Title, _ = wrt.CallStringGetter(mp, 6)
 	t.Subtitle, _ = wrt.CallStringGetter(mp, 7)
 	t.AlbumArtist, _ = wrt.CallStringGetter(mp, 8)
 	t.Artist, _ = wrt.CallStringGetter(mp, 9)
 	t.AlbumTitle, _ = wrt.CallStringGetter(mp, 10)
 	t.TrackNumber, _ = wrt.CallI32Getter(mp, 11)
-
 	if ref, err := wrt.CallObjectGetter(mp, 15); err == nil {
 		ref.Release()
-		t.Thumb = sync.OnceValues(func() ([]byte, error) { return m.thumbnail(appID) })
+		var thumbMu sync.Mutex
+		var cached []byte
+		var fetched bool
+		title := t.Title
+		t.Thumb = func() ([]byte, error) {
+			thumbMu.Lock()
+			defer thumbMu.Unlock()
+			if fetched {
+				return cached, nil
+			}
+			b, err := m.thumbnail(appID, title)
+			if err != nil || len(b) == 0 {
+				return b, err
+			}
+			cached, fetched = b, true
+			return cached, nil
+		}
 	}
 	return t, nil
 }
 
-func Diagnose() {
-	_ = wrt.ComInit()
-	statics, err := wrt.GetActivationFactory(classManager, wrt.MustGUID(iidStatics))
-	if err != nil {
-		fmt.Println("diagnose: factory:", err)
-		return
-	}
-	defer statics.Release()
-	op, err := wrt.CallAsync(statics, 6, 3*time.Second)
-	if err != nil {
-		fmt.Println("diagnose: request:", err)
-		return
-	}
-	defer op.Release()
-	sig := wrt.SigClass("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager", iidManager)
-	for i, v := range wrt.ParameterizedIIDVariants(wrt.BaseIAsyncOperation, sig) {
-		if o, err := op.QueryInterface(wrt.MustGUID(v)); err == nil {
-			fmt.Printf("diagnose: variant %d MATCH %s\n", i, v)
-			o.Release()
-		} else {
-			fmt.Printf("diagnose: variant %d no (%s)\n", i, v)
-		}
-	}
-}
-
-func ticksToSecs(ticks int64) float64 { return float64(ticks) / 1e7 }
-
 func filetimeToTime(v int64) time.Time {
-
 	const epochDelta = 116444736000000000
 	if v <= epochDelta {
 		return time.Time{}
