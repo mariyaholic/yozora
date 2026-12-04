@@ -12,8 +12,7 @@ import (
 const credTypeGeneric = 1
 
 type credBlob struct {
-	Flags              uint32
-	Type               uint32
+	Flags, Type        uint32
 	TargetName         *uint16
 	Comment            *uint16
 	LastWritten        syscall.Filetime
@@ -41,21 +40,15 @@ func Set(key, secret string) error {
 	if err != nil {
 		return err
 	}
-	blob := []uint16{}
+	blob := make([]uint16, 0, len(secret))
 	for _, r := range secret {
 		blob = append(blob, uint16(r))
 	}
-	c := credBlob{
-		Flags:              0,
-		Type:               credTypeGeneric,
-		TargetName:         target,
-		Comment:            nil,
-		Persist:            2,
-		CredentialBlobSize: uint32(len(blob) * 2),
-		CredentialBlob:     uintptr(unsafe.Pointer(&blob[0])),
+	c := credBlob{Type: credTypeGeneric, TargetName: target, Persist: 2, CredentialBlobSize: uint32(len(blob) * 2)}
+	if len(blob) > 0 {
+		c.CredentialBlob = uintptr(unsafe.Pointer(&blob[0]))
 	}
-	r1, _, _ := procCredWrite.Call(uintptr(unsafe.Pointer(&c)), 0)
-	if r1 == 0 {
+	if r1, _, _ := procCredWrite.Call(uintptr(unsafe.Pointer(&c)), 0); r1 == 0 {
 		return fmt.Errorf("credman: CredWriteW failed: %v", syscall.GetLastError())
 	}
 	return nil
@@ -67,8 +60,7 @@ func Get(key string) (string, error) {
 		return "", err
 	}
 	var p uintptr
-	r1, _, _ := procCredRead.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&p)))
-	if r1 == 0 {
+	if r1, _, _ := procCredRead.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&p))); r1 == 0 {
 		return "", errors.New("credman: not found")
 	}
 	defer procCredFree.Call(p)
@@ -89,8 +81,7 @@ func Delete(key string) error {
 	if err != nil {
 		return err
 	}
-	r1, _, callErr := procCredDelete.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0)
-	if r1 == 0 {
+	if r1, _, callErr := procCredDelete.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0); r1 == 0 {
 		return fmt.Errorf("credman: CredDeleteW failed: %w", callErr)
 	}
 	return nil
