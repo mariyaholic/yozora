@@ -1,0 +1,97 @@
+//go:build windows && yozoradev
+
+package presence
+
+import (
+	"strings"
+	"time"
+)
+
+func (e *Engine) stepDev(now time.Time) bool {
+	if e.Dev == nil {
+		e.mu.Lock()
+		was := e.dev.last != nil && e.dev.last.Active
+		if was {
+			e.dev.needsClear = true
+		}
+		needsClear := e.dev.needsClear
+		e.dev.last, e.dev.sentKey = nil, ""
+		e.mu.Unlock()
+		if was || needsClear {
+			e.clear(now, "")
+		}
+		return false
+	}
+	snap := e.Dev.Poll(now)
+	e.mu.Lock()
+	was, prevKey, cfg := e.dev.last != nil && e.dev.last.Active, e.dev.sentKey, e.Cfg.Get()
+	e.dev.last = &snap
+	paused, _ := e.pausedLocked(now)
+	if !snap.Active || snap.Activity == nil || paused {
+		if was {
+			e.dev.needsClear = true
+		}
+		if was || e.dev.needsClear || paused {
+			e.dev.sentKey = ""
+			e.mu.Unlock()
+			e.clear(now, "")
+			return true
+		}
+		e.mu.Unlock()
+		return false
+	}
+	e.mu.Unlock()
+	clientID := strings.TrimSpace(snap.ClientID)
+	if clientID == "" && cfg != nil {
+		clientID = strings.TrimSpace(cfg.Discord.ClientID)
+	}
+	if clientID == "" {
+		e.setErr("no discord.client_id configured")
+		return true
+	}
+	key := strings.Join([]string{clientID, snap.Tool, snap.Details, snap.StateLine, snap.LogoURL, snap.State}, "\x00")
+	e.mu.Lock()
+	connected := e.ipc != nil && e.ipc.Alive() && (e.ipcClientID == "" || e.ipcClientID == clientID)
+	lastSend, cleared := e.lastSend, e.cleared
+	e.mu.Unlock()
+	if key == prevKey && connected && !cleared {
+		return true
+	}
+	minGap := 5 * time.Second
+	if cfg != nil && cfg.Presence.MinUpdateSecs > 0 {
+		minGap = time.Duration(cfg.Presence.MinUpdateSecs) * time.Second
+	}
+	if (!lastSend.IsZero() && now.Sub(lastSend) < minGap) || !e.ensureIPC(clientID, now) {
+		return true
+	}
+	e.mu.Lock()
+	ipc := e.ipc
+	e.mu.Unlock()
+	if ipc == nil {
+		return true
+	}
+	if err := ipc.SetActivity(snap.Activity); err != nil {
+		e.handleSendErr("dev send", err, now)
+		return true
+	}
+	e.mu.Lock()
+	e.dev.sentKey, e.dev.needsClear, e.sentID, e.published, e.publishedTrack, e.acknowledged = key, false, "", snap.Activity, nil, ipc.AcceptedPayload()
+	e.lastSend, e.sends, e.cleared, e.lastArtURL = now, e.sends+1, false, snap.LogoURL
+	e.mu.Unlock()
+	e.setErr("")
+	e.writeState()
+	return true
+}
+
+func (e *Engine) fillDevStatusLocked(s *Status) {
+	if e.dev.last == nil {
+		return
+	}
+	snap := *e.dev.last
+	s.Dev = &snap
+	if snap.Active {
+		s.Playing, s.Service, s.Title, s.Artist, s.ArtURL, s.ActivityType = true, snap.Tool, snap.Details, snap.StateLine, snap.LogoURL, "playing"
+	}
+}
+
+func (e *Engine) devActiveLocked() bool { return e.dev.last != nil && e.dev.last.Active }

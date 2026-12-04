@@ -12,11 +12,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +29,7 @@ import (
 	"uika-resonance/internal/config"
 	"uika-resonance/internal/credman"
 	"uika-resonance/internal/discordipc"
+	"uika-resonance/internal/localplayer"
 	"uika-resonance/internal/logfile"
 	"uika-resonance/internal/presence"
 	"uika-resonance/internal/server"
@@ -35,23 +40,46 @@ import (
 	"uika-resonance/internal/version"
 )
 
-const logMaxBytes = 5 << 20
+const (
+	setupSpotifyPort = 8977
+	setupSpotifyPath = "/spotify/callback"
+	usage            = `Yozora — your music, live on your Discord profile.
 
-// logOut is the rotating log file, nil if it could not be opened.
+Usage: Yozora.exe [serve|setup|status|doctor|install|uninstall|stop|version]
+
+  serve        run the daemon (default)
+  setup        interactive first-run setup
+  status       print the current presence state
+  doctor       diagnose pipes, media, art, config
+  install      register autostart (HKCU Run)
+  uninstall    remove autostart
+  stop         quit a running Yozora, as the tray's Quit does
+  version      print the version
+`
+)
+
 var logOut *logfile.Writer
 
-// setupLogging opens the log before the config is read, so startup problems are
-// recorded. The file rotates whenever it passes logMaxBytes, keeping one old file.
-func setupLogging(dataDir string, level string) {
+func capRuntimeMemory() {
+	debug.SetGCPercent(20)
+	debug.SetMemoryLimit(48 << 20)
+	runtime.GOMAXPROCS(min(runtime.NumCPU(), 2))
+	go func() {
+		for range time.Tick(time.Minute) {
+			debug.FreeOSMemory()
+		}
+	}()
+}
+
+func setupLogging(dataDir, level string) {
 	dir := filepath.Join(dataDir, "logs")
 	_ = os.MkdirAll(dir, 0o755)
-	if w, err := logfile.Open(filepath.Join(dir, "uika-resonance.log"), logMaxBytes); err == nil {
+	if w, err := logfile.Open(filepath.Join(dir, "uika-resonance.log"), 5<<20); err == nil {
 		logOut = w
 	}
 	applyLogLevel(level)
 }
 
-// applyLogLevel applies the log.level setting once the config is loaded.
 func applyLogLevel(level string) {
 	lv, known := logfile.ParseLevel(level)
 	flags := log.LstdFlags | log.LUTC
@@ -59,13 +87,11 @@ func applyLogLevel(level string) {
 		flags |= log.Lmicroseconds | log.Lshortfile
 	}
 	log.SetFlags(flags)
-	switch {
-	case lv.File && logOut != nil:
+	if lv.File && logOut != nil {
 		log.SetOutput(io.MultiWriter(logOut, os.Stderr))
-	default:
+	} else {
 		log.SetOutput(os.Stderr)
 		if logOut != nil {
-			// Closed, not dropped: a later write reopens it.
 			_ = logOut.Close()
 		}
 	}
@@ -74,13 +100,10 @@ func applyLogLevel(level string) {
 	}
 }
 
-// watchLogLevel re-applies log.level whenever the config reloads with a change. Reload covers
-// both the file watcher and panel saves, so this needs no polling of its own.
 func watchLogLevel(h *config.Holder) {
 	h.OnChange(func(c *config.Config) { applyLogLevel(c.Log.Level) })
 }
 
-// artCountry is the iTunes storefront: [art] country if set, else the Windows region.
 func artCountry(cfg *config.Config) string {
 	if c := art.CountryCode(cfg.Art.Country); c != "" {
 		return c
@@ -101,11 +124,18 @@ func Main(args []string) int {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
+	runErr := func(err error, msg string) int {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println(msg)
+		return 0
+	}
 	switch cmd {
 	case "serve":
 		return serve()
 	case "panel":
-		// Not in usage: the daemon's tray runs this to open the control panel.
 		return trayPanel()
 	case "setup":
 		return setup()
@@ -114,27 +144,12 @@ func Main(args []string) int {
 	case "doctor":
 		return doctor()
 	case "install":
-		if err := sysutil.InstallAutostart(); err != nil {
-			log.Println(err)
-			return 1
-		}
-		fmt.Println("autostart installed (HKCU Run)")
-		return 0
+		return runErr(sysutil.InstallAutostart(), "autostart installed (HKCU Run)")
 	case "uninstall":
-		if err := sysutil.RemoveAutostart(); err != nil {
-			log.Println(err)
-			return 1
-		}
-		fmt.Println("autostart removed")
-		return 0
+		return runErr(sysutil.RemoveAutostart(), "autostart removed")
 	case "stop":
 		_, dataDir, _ := config.Paths()
-		if err := sysutil.StopRunning(dashboardEndpointPath(dataDir), 5*time.Second); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		fmt.Println("Yozora stopped")
-		return 0
+		return runErr(sysutil.StopRunning(dashboardEndpointPath(dataDir), 5*time.Second), "Yozora stopped")
 	case "version", "--version":
 		fmt.Println("Yozora", version.Version)
 		return 0
@@ -148,31 +163,13 @@ func Main(args []string) int {
 	}
 }
 
-const usage = `Yozora — your music, live on your Discord profile.
-
-Usage: Yozora.exe [serve|setup|status|doctor|install|uninstall|stop|version]
-
-  serve        run the daemon (default)
-  setup        interactive first-run setup
-  status       print the current presence state
-  doctor       diagnose pipes, media, art, config
-  install      register autostart (HKCU Run)
-  uninstall    remove autostart
-  stop         quit a running Yozora, as the tray's Quit does
-  version      print the version
-`
-
 func serve() int {
 	cfgPath, dataDir, cacheDir := config.Paths()
 	setupLogging(dataDir, "info")
 	capRuntimeMemory()
 	ok, done, err := sysutil.AcquireSingleInstance()
-	if err != nil {
-		log.Printf("single-instance mutex: %v", err)
-		return 1
-	}
-	if !ok {
-		log.Println("another instance is running; exiting")
+	if err != nil || !ok {
+		log.Printf("single-instance: %v", err)
 		return 1
 	}
 	defer done()
@@ -181,10 +178,7 @@ func serve() int {
 	} else if rewrote {
 		log.Println("autostart: repointed at this executable")
 	}
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		log.Println(err)
-	}
-
+	_ = os.MkdirAll(dataDir, 0o755)
 	holder, err := config.NewHolder(cfgPath)
 	if err != nil {
 		log.Printf("config: %v", err)
@@ -201,13 +195,11 @@ func serve() int {
 	res := art.New(cacheDir, int64(cfg.Art.CacheMB)<<20)
 	res.SetCountry(artCountry(cfg))
 	holder.OnChange(func(c *config.Config) { res.SetCountry(artCountry(c)) })
-	base, err := res.StartServer(cfg.Art.Port)
-	if err != nil {
+	if base, err := res.StartServer(cfg.Art.Port); err != nil {
 		log.Printf("art server: %v (SMTC art disabled)", err)
 	} else {
 		log.Printf("art server: %s", base)
 	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go holder.Watch(ctx.Done())
@@ -216,7 +208,6 @@ func serve() int {
 	w.OnError(func(err error) { log.Printf("smtc: %v", err) })
 	go w.Run(ctx)
 
-	// The panel can connect or disconnect the Web API later, so the poller lives behind a manager.
 	spotify := spotifyapi.NewManager()
 	if cfg.Spotify.Mode == "api" && cfg.Spotify.ClientID != "" {
 		spotify.Start(cfg.Spotify.ClientID, cfg.Spotify.Market, time.Duration(cfg.Spotify.PollSecs)*time.Second)
@@ -225,45 +216,38 @@ func serve() int {
 	go func() { <-ctx.Done(); spotify.Stop() }()
 
 	eng := presence.New(holder, res, w.Out, spotify.Out(), dataDir)
-
-	// One timer, asleep between checks; a dev build never starts it. Looking
-	// is automatic (and can be turned off), installing never is.
+	eng.LocalPlayers = localplayer.Enumerate
 	upd := update.New(version.Version, filepath.Join(dataDir, "update.json"), func() bool { return holder.Get().Update.Check })
 	if upd.Active() {
 		go upd.Run(ctx)
 	}
-
+	deps := server.Deps{
+		Engine: eng, Cfg: holder, CfgPath: cfgPath, DiscordApp: cfg.Discord.AppName,
+		Spotify: spotify, SpotifyLink: &spotifyapi.Link{}, OpenURL: openURL, Update: upd,
+	}
+	initDev(eng, &deps, dataDir)
 	panelLive := false
 	if cfg.Server.Enabled {
-		tok, tokenErr := tokenOf()
-		if tokenErr != nil {
-			log.Printf("dashboard: %v", tokenErr)
-		} else if base, err := server.Start(server.Deps{
-			Engine: eng, Cfg: holder, CfgPath: cfgPath, Token: tok,
-			DiscordApp: cfg.Discord.AppName,
-			Spotify:    spotify, SpotifyLink: &spotifyapi.Link{}, OpenURL: openURL, Update: upd,
-		}, cfg.Server.Port); err == nil {
-			log.Printf("dashboard: %s (session token redacted)", base)
-			endpointPath := dashboardEndpointPath(dataDir)
-			if err := writeDashboardEndpoint(endpointPath, dashboardEndpoint{BaseURL: base, Token: tok, PID: os.Getpid()}); err != nil {
-				log.Printf("dashboard: endpoint file: %v", err)
-			} else {
-				defer os.Remove(endpointPath)
-			}
-			fmt.Printf("Dashboard URL (session token; do not share): %s?t=%s\n", base, tok)
-			panelLive = true
-		} else {
+		if tok, err := tokenOf(); err != nil {
 			log.Printf("dashboard: %v", err)
+		} else {
+			deps.Token = tok
+			if base, err := server.Start(deps, cfg.Server.Port); err == nil {
+				log.Printf("dashboard: %s (session token redacted)", base)
+				ep := dashboardEndpointPath(dataDir)
+				if err := writeDashboardEndpoint(ep, dashboardEndpoint{BaseURL: base, Token: tok, PID: os.Getpid()}); err == nil {
+					defer os.Remove(ep)
+				} else {
+					log.Printf("dashboard: endpoint file: %v", err)
+				}
+				fmt.Printf("Dashboard URL (session token; do not share): %s?t=%s\n", base, tok)
+				panelLive = true
+			} else {
+				log.Printf("dashboard: %v", err)
+			}
 		}
 	}
-
-	// The tray comes up only after the dashboard is listening and its endpoint
-	// is written, so "Open control panel" never races the server's start.
-	// Deferred after the endpoint cleanup, so it runs first: the icon goes
-	// away before the endpoint file does.
-	closeTray := startDaemonTray(holder, stop, dataDir, panelLive, eng, upd)
-	defer closeTray()
-
+	defer startDaemonTray(holder, stop, dataDir, panelLive, eng, upd, deps.Dev)()
 	log.Printf("Yozora serving — config: %s", cfgPath)
 	eng.Run(ctx)
 	log.Println("bye")
@@ -282,9 +266,9 @@ func status() int {
 		fmt.Println("bad state file:", err)
 		return 1
 	}
-	fmt.Printf("discord: %v  playing: %v  source: %s\n", s.Connected, s.Playing, s.Source)
-	fmt.Printf("title:   %s\nartist:  %s\nalbum:   %s\n", s.Title, s.Artist, s.Album)
-	fmt.Printf("time:    %s / %s\n", fmtSec(s.Elapsed), fmtSec(s.Duration))
+	fmtSec := func(sec float64) string { t := int(sec + 0.5); return fmt.Sprintf("%d:%02d", t/60, t%60) }
+	fmt.Printf("discord: %v  playing: %v  source: %s\ntitle:   %s\nartist:  %s\nalbum:   %s\ntime:    %s / %s\n",
+		s.Connected, s.Playing, s.Source, s.Title, s.Artist, s.Album, fmtSec(s.Elapsed), fmtSec(s.Duration))
 	if !s.LastSend.IsZero() {
 		fmt.Printf("sent:    %s (%d sends)\n", s.LastSend.Format(time.RFC3339), s.Sends)
 	}
@@ -294,24 +278,15 @@ func status() int {
 	return 0
 }
 
-func fmtSec(s float64) string {
-	t := int(s + 0.5)
-	return fmt.Sprintf("%d:%02d", t/60, t%60)
-}
-
 func doctor() int {
 	cfgPath, dataDir, cacheDir := config.Paths()
-	fmt.Println("== Yozora doctor ==")
-	fmt.Println("version:", version.Version)
-	fmt.Println("config:", cfgPath)
-	if _, err := os.Stat(cfgPath); err == nil {
-		if _, err := config.Load(cfgPath); err != nil {
-			fmt.Println("  FAIL config parse:", err)
-		} else {
-			fmt.Println("  ok")
-		}
-	} else {
+	fmt.Printf("== Yozora doctor ==\nversion: %s\nconfig: %s\n", version.Version, cfgPath)
+	if _, err := os.Stat(cfgPath); err != nil {
 		fmt.Println("  (missing — defaults in use)")
+	} else if _, err := config.Load(cfgPath); err != nil {
+		fmt.Println("  FAIL config parse:", err)
+	} else {
+		fmt.Println("  ok")
 	}
 	cfg, _ := config.Load(cfgPath)
 	if cfg.Discord.ClientID == "" {
@@ -327,12 +302,10 @@ func doctor() int {
 		fmt.Println("none — start Discord")
 	}
 	fmt.Print("smtc: ")
-	m, err := smtc.Connect()
-	if err != nil {
+	if m, err := smtc.Connect(); err != nil {
 		fmt.Println("FAIL", err)
 	} else {
-		trs, err := m.Sessions()
-		if err != nil {
+		if trs, err := m.Sessions(); err != nil {
 			fmt.Println("FAIL", err)
 		} else {
 			fmt.Printf("ok, %d session(s)\n", len(trs))
@@ -343,28 +316,20 @@ func doctor() int {
 		m.Close()
 	}
 	fmt.Print("itunes search: ")
-	if l := probeItunes(); l.ImageURL != "" {
+	r := art.New(filepath.Join(os.TempDir(), "uika-probe"), 1<<20)
+	_, _ = r.StartServer(0)
+	if l := r.Resolve(art.Track{Source: "probe", Title: "Bohemian Rhapsody", Artist: "Queen"}, "cdn"); l.ImageURL != "" {
 		fmt.Println("ok", l.ImageURL[:min(60, len(l.ImageURL))]+"…")
 	} else {
 		fmt.Println("FAIL (offline?)")
 	}
-	fmt.Printf("art cache: %s\n", cacheDir)
-	fmt.Printf("data dir:  %s\n", dataDir)
-	fmt.Printf("autostart: %v\n", sysutil.AutostartEnabled())
+	fmt.Printf("art cache: %s\ndata dir:  %s\nautostart: %v\n", cacheDir, dataDir, sysutil.AutostartEnabled())
 	if spotifyapi.HasRefreshToken() {
 		fmt.Println("spotify: refresh token stored (api mode available)")
 	} else {
 		fmt.Println("spotify: system mode (no Web API token stored)")
 	}
 	return 0
-}
-
-func probeItunes() art.Lookup {
-	r := art.New(filepath.Join(os.TempDir(), "uika-probe"), 1<<20)
-	if base, err := r.StartServer(0); err == nil {
-		_ = base
-	}
-	return r.Resolve(art.Track{Source: "probe", Title: "Bohemian Rhapsody", Artist: "Queen"}, "cdn")
 }
 
 func setup() int {
@@ -375,36 +340,27 @@ func setup() int {
 		return 1
 	}
 	rd := bufio.NewReader(os.Stdin)
-	fmt.Println("== Yozora setup ==")
-	fmt.Println("1) Discord Rich Presence is preconfigured for Yozora.")
-	fmt.Println("   Press Enter to keep it, or enter your own Application ID to use a different app.")
+	fmt.Println("== Yozora setup ==\n1) Discord Rich Presence is preconfigured for Yozora.\n   Press Enter to keep it, or enter your own Application ID to use a different app.")
 	prompt := func(label, def string) string {
 		fmt.Printf("%s [%s]: ", label, def)
 		line, _ := rd.ReadString('\n')
-		line = trim(line)
-		if line == "" {
+		if line = strings.TrimRight(line, "\r\n "); line == "" {
 			return def
 		}
 		return line
 	}
-	cfg.Discord.ClientID = prompt("Discord Application ID (Enter keeps Yozora)", cfg.Discord.ClientID)
-	if trim(cfg.Discord.ClientID) == "" {
+	if cfg.Discord.ClientID = prompt("Discord Application ID (Enter keeps Yozora)", cfg.Discord.ClientID); strings.TrimRight(cfg.Discord.ClientID, "\r\n ") == "" {
 		fmt.Println("client_id is required for presence to appear.")
 		return 1
 	}
-	fmt.Println()
-	fmt.Println("2) Optional: Spotify Web API for richer data (track links, exact art).")
-	fmt.Println("   Needs your own Spotify developer app (client ID only, no secret). Leave blank to skip.")
-	fmt.Printf("   Add this Redirect URI to the app first: http://127.0.0.1:%d%s\n", setupSpotifyPort, setupSpotifyPath)
-	if cid := trim(prompt("Spotify client ID", "")); cid != "" {
+	fmt.Printf("\n2) Optional: Spotify Web API for richer data (track links, exact art).\n   Needs your own Spotify developer app (client ID only, no secret). Leave blank to skip.\n   Add this Redirect URI to the app first: http://127.0.0.1:%d%s\n", setupSpotifyPort, setupSpotifyPath)
+	if cid := strings.TrimRight(prompt("Spotify client ID", ""), "\r\n "); cid != "" {
 		if !spotifyapi.ValidClientID(cid) {
 			fmt.Println("spotify setup failed: a client ID is 32 characters, 0-9 and a-f")
 		} else if err := connectSpotifyTerminal(cid); err != nil {
 			fmt.Println("spotify setup failed:", err)
 		} else {
-			cfg.Spotify.Mode = "api"
-			cfg.Spotify.ClientID = cid
-			// An older setup stored a client secret that nothing reads any more.
+			cfg.Spotify.Mode, cfg.Spotify.ClientID = "api", cid
 			_ = credman.Delete("spotify-secret")
 			fmt.Println("spotify: connected (refresh token stored in Credential Manager)")
 		}
@@ -413,33 +369,72 @@ func setup() int {
 		fmt.Println("save config:", err)
 		return 1
 	}
-	fmt.Printf("saved %s\n", cfgPath)
-	fmt.Println("Start the daemon with: Yozora.exe serve")
+	fmt.Printf("saved %s\nStart the daemon with: Yozora.exe serve\n", cfgPath)
 	return 0
 }
 
-func trim(s string) string {
-	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r' || s[len(s)-1] == ' ') {
-		s = s[:len(s)-1]
+func connectSpotifyTerminal(clientID string) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", setupSpotifyPort))
+	if err != nil {
+		return fmt.Errorf("port %d is busy: %w", setupSpotifyPort, err)
 	}
-	return s
+	return runSpotifyLink(&spotifyapi.Link{}, clientID, ln, func(u string) {
+		fmt.Printf("Opening browser for Spotify authorization. If it does not open, visit:\n%s\n", u)
+		openBrowser(u)
+	}, spotifyapi.PKCEFlowTTL)
 }
 
-// openURL hands an https URL to the system browser; the panel's WebView never opens it.
+func runSpotifyLink(link *spotifyapi.Link, clientID string, ln net.Listener, open func(string), wait time.Duration) error {
+	defer ln.Close()
+	authURL, err := link.Begin(clientID, "http://"+ln.Addr().String()+setupSpotifyPath)
+	if err != nil {
+		return err
+	}
+	done, mux := make(chan error, 1), http.NewServeMux()
+	mux.HandleFunc(setupSpotifyPath, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		_, err := link.Complete(q.Get("state"), q.Get("code"), q.Get("error"))
+		if errors.Is(err, spotifyapi.ErrStateMismatch) || errors.Is(err, spotifyapi.ErrNoPendingFlow) {
+			http.Error(w, "invalid state", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if err != nil {
+			fmt.Fprintln(w, "Yozora: Spotify was not connected. See the terminal.")
+		} else {
+			fmt.Fprintln(w, "Yozora: Spotify connected. You can close this tab.")
+		}
+		select {
+		case done <- err:
+		default:
+		}
+	})
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	defer srv.Close()
+	go func() { _ = srv.Serve(ln) }()
+	open(authURL)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		link.Cancel()
+		return errors.New("timed out waiting for authorization")
+	}
+}
+
 func openURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" {
+	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" {
 		return errors.New("only https URLs open in the browser")
 	}
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", raw).Start()
 }
 
 func openBrowser(raw string) {
-	if _, err := url.Parse(raw); err != nil {
-		return
-	}
-
-	if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", raw).Start(); err != nil {
-		fmt.Println("open browser failed:", err, "— visit:", raw)
+	if _, err := url.Parse(raw); err == nil {
+		if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", raw).Start(); err != nil {
+			fmt.Println("open browser failed:", err, "— visit:", raw)
+		}
 	}
 }

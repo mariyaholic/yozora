@@ -4,13 +4,21 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -21,105 +29,323 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 
 	"uika-resonance/internal/config"
+	"uika-resonance/internal/player"
 	"uika-resonance/internal/presence"
+	"uika-resonance/internal/server"
+	"uika-resonance/internal/sysutil"
 	"uika-resonance/internal/tray"
 	"uika-resonance/internal/update"
 )
 
 const (
-	notifyInfo  = 0x40
-	notifyError = 0x10
+	notifyInfo             = 0x40
+	notifyError            = 0x10
+	panelEntryClass        = "Static"
+	panelEntryTitle        = "YozoraControlPanelEntry"
+	panelHWNDProp          = "YozoraPanelHWND"
+	hwndMessage            = ^uintptr(2)
+	windowCSSWidth         = 560
+	windowCSSHeight        = 760
+	launcherSingletonName  = `Local\uika-resonance-control-panel`
+	dashboardLaunchTimeout = 25 * time.Second
+	trayPanelWait          = 3 * time.Second
+	panelHandoffWait       = 2 * time.Second
 )
 
 var (
-	procMessageBoxW       = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
-	procShowWindow        = syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow")
-	procGetDpiForSystem   = syscall.NewLazyDLL("user32.dll").NewProc("GetDpiForSystem")
-	procGetConsoleWindow  = syscall.NewLazyDLL("kernel32.dll").NewProc("GetConsoleWindow")
-	procCreateWindowExW   = syscall.NewLazyDLL("user32.dll").NewProc("CreateWindowExW")
-	procSetPropW          = syscall.NewLazyDLL("user32.dll").NewProc("SetPropW")
-	procGetPropW          = syscall.NewLazyDLL("user32.dll").NewProc("GetPropW")
-	procFindWindowExW     = syscall.NewLazyDLL("user32.dll").NewProc("FindWindowExW")
-	procForeground        = syscall.NewLazyDLL("user32.dll").NewProc("SetForegroundWindow")
-	procSetWindowLongPtrW = syscall.NewLazyDLL("user32.dll").NewProc("SetWindowLongPtrW")
-	procCallWindowProcW   = syscall.NewLazyDLL("user32.dll").NewProc("CallWindowProcW")
+	u32DLL                 = syscall.NewLazyDLL("user32.dll")
+	k32DLL                 = syscall.NewLazyDLL("kernel32.dll")
+	procCreateWindowExW    = u32DLL.NewProc("CreateWindowExW")
+	procIsPanelWindow      = u32DLL.NewProc("IsWindow")
+	procDestroyPanelWindow = u32DLL.NewProc("DestroyWindow")
 )
 
-const (
-	panelEntryClass = "Static"
-	panelEntryTitle = "YozoraControlPanelEntry"
-	panelHWNDProp   = "YozoraPanelHWND"
-	hwndMessage     = ^uintptr(2)
-)
+type dashboardEndpoint struct {
+	BaseURL string `json:"base_url"`
+	Token   string `json:"token"`
+	PID     int    `json:"pid"`
+}
+
+func dashboardEndpointPath(dataDir string) string { return filepath.Join(dataDir, "dashboard.json") }
+
+func dashboardURL(ep dashboardEndpoint) (*url.URL, error) {
+	u, err := url.Parse(ep.BaseURL)
+	if err != nil {
+		return nil, errors.New("invalid settings address")
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port <= 0 || port > 65535 || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || ep.PID <= 0 {
+		return nil, errors.New("settings address must be a local Yozora endpoint")
+	}
+	if tok, err := hex.DecodeString(ep.Token); err != nil || len(tok) != 16 {
+		return nil, errors.New("invalid settings session")
+	}
+	u.RawQuery = url.Values{"t": {ep.Token}}.Encode()
+	return u, nil
+}
+
+func writeDashboardEndpoint(path string, ep dashboardEndpoint) error {
+	if _, err := dashboardURL(ep); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".dashboard-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := json.NewEncoder(f).Encode(ep); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func readDashboardEndpoint(path string) (dashboardEndpoint, error) {
+	var ep dashboardEndpoint
+	f, err := os.Open(path)
+	if err != nil {
+		return ep, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil {
+		return ep, err
+	}
+	if len(data) > 4096 {
+		return ep, errors.New("settings endpoint file exceeds size limit")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&ep) != nil {
+		return ep, errors.New("invalid settings endpoint file")
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return ep, errors.New("invalid trailing settings endpoint data")
+	}
+	_, err = dashboardURL(ep)
+	return ep, err
+}
+
+func ensureDashboardConfig(path string) error {
+	cfg, err := config.Load(path)
+	if err != nil || cfg.Server.Enabled {
+		return err
+	}
+	cfg.Server.Enabled = true
+	return config.Save(cfg, path)
+}
+
+func waitDashboard(ctx context.Context, path string) (dashboardEndpoint, error) {
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if ctx.Err() != nil {
+			return dashboardEndpoint{}, ctx.Err()
+		}
+		if ep, err := readDashboardEndpoint(path); err == nil && probeDashboard(ctx, ep) {
+			return ep, nil
+		}
+		select {
+		case <-ctx.Done():
+			return dashboardEndpoint{}, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func probeDashboard(ctx context.Context, ep dashboardEndpoint) bool {
+	u, err := dashboardURL(ep)
+	if err != nil {
+		return false
+	}
+	u.Path, u.RawQuery = "/api/sources", ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("X-Uika-Token", ep.Token)
+	resp, err := (&http.Client{Timeout: 750 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Name    string          `json:"name"`
+		Enabled map[string]bool `json:"enabled"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&result) != nil || result.Name != "Yozora" {
+		return false
+	}
+	for _, s := range config.ToggleKeys {
+		if _, ok := result.Enabled[s]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func Dashboard() int { return runDashboard(true) }
+func trayPanel() int { return runDashboard(false) }
+
+func runDashboard(startDaemon bool) int {
+	if c, _, _ := k32DLL.NewProc("GetConsoleWindow").Call(); c != 0 {
+		u32DLL.NewProc("ShowWindow").Call(c, 0)
+	}
+	owner, release, err := claimPanel(func() (bool, func(), error) { return sysutil.AcquireNamedMutex(launcherSingletonName) }, focusRunningPanel, panelHandoffWait, 100*time.Millisecond)
+	if err != nil {
+		launcherNotify("Yozora", "Could not start: "+err.Error(), notifyError)
+		return 1
+	}
+	if !owner {
+		return 0
+	}
+	defer release()
+	cfgPath, dataDir, _ := config.Paths()
+	if err := ensureDashboardConfig(cfgPath); err != nil {
+		launcherNotify("Yozora", "Could not prepare the settings file:\n"+err.Error(), notifyError)
+		return 1
+	}
+	endpointPath := dashboardEndpointPath(dataDir)
+	wait := trayPanelWait
+	if startDaemon {
+		wait = dashboardLaunchTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	if !startDaemon {
+		ep, err := waitDashboard(ctx, endpointPath)
+		if err != nil {
+			launcherLog(dataDir, "tray panel: daemon endpoint unavailable; not opening")
+			return 1
+		}
+		return presentDashboard(ep, dataDir)
+	}
+	if ep, err := readDashboardEndpoint(endpointPath); err == nil && probeDashboard(ctx, ep) {
+		return presentDashboard(ep, dataDir)
+	}
+	exe, err := daemonExecutable()
+	if err != nil {
+		launcherNotify("Yozora", err.Error(), notifyError)
+		return 1
+	}
+	if err := spawnSelf(exe, "serve", true); err != nil {
+		launcherNotify("Yozora", "Could not start Yozora:\n"+err.Error(), notifyError)
+		return 1
+	}
+	ep, err := waitDashboard(ctx, endpointPath)
+	if err != nil {
+		launcherNotify("Yozora", "Yozora did not open its control panel in time.\nDiagnose with:  Yozora.exe doctor", notifyError)
+		return 1
+	}
+	return presentDashboard(ep, dataDir)
+}
+
+func claimPanel(acquire func() (bool, func(), error), focus func() bool, wait, step time.Duration) (bool, func(), error) {
+	for dl := time.Now().Add(wait); ; {
+		if owner, release, err := acquire(); err != nil || owner {
+			return owner, release, err
+		}
+		if focus() || !time.Now().Before(dl) {
+			return false, func() {}, nil
+		}
+		time.Sleep(step)
+	}
+}
+
+func presentDashboard(ep dashboardEndpoint, dataDir string) int {
+	if openDashboardWindow(ep, dataDir) {
+		return 0
+	}
+	launcherNotify("Yozora", "WebView2 is unavailable, so the control panel is opening in your default browser instead.", notifyInfo)
+	u, err := dashboardURL(ep)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	openBrowser(u.String())
+	fmt.Println("Yozora control panel opened in your browser.")
+	return 0
+}
+
+func daemonExecutable() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if st, err := os.Stat(self); err != nil || st.IsDir() {
+		return "", fmt.Errorf("cannot find %s to start Yozora", self)
+	}
+	return self, nil
+}
+
+func spawnSelf(exe, arg string, hide bool) error {
+	cmd := exec.Command(exe, arg)
+	cmd.Dir = filepath.Dir(exe)
+	if hide {
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
 
 func createPanelEntry(panelHwnd uintptr) uintptr {
 	title, _ := syscall.UTF16PtrFromString(panelEntryTitle)
 	class, _ := syscall.UTF16PtrFromString(panelEntryClass)
-	entry, _, _ := procCreateWindowExW.Call(0,
-		uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
-		0, 0, 0, 0, 0, hwndMessage, 0, 0, 0)
+	entry, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), 0, 0, 0, 0, 0, hwndMessage, 0, 0, 0)
 	if entry != 0 {
 		setPanelEntry(entry, panelHwnd)
 	}
 	return entry
 }
 
-// focusRunningPanel brings an open control panel to the front. It reports
-// false when no panel window is live, including while one is closing.
 func focusRunningPanel() bool {
 	title, _ := syscall.UTF16PtrFromString(panelEntryTitle)
 	class, _ := syscall.UTF16PtrFromString(panelEntryClass)
-	entry, _, _ := procFindWindowExW.Call(hwndMessage, 0,
-		uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+	entry, _, _ := u32DLL.NewProc("FindWindowExW").Call(hwndMessage, 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
 	if entry == 0 {
 		return false
 	}
 	prop, _ := syscall.UTF16PtrFromString(panelHWNDProp)
-	panel, _, _ := procGetPropW.Call(entry, uintptr(unsafe.Pointer(prop)))
+	panel, _, _ := u32DLL.NewProc("GetPropW").Call(entry, uintptr(unsafe.Pointer(prop)))
 	if panel == 0 {
 		return false
 	}
 	if live, _, _ := procIsPanelWindow.Call(panel); live == 0 {
 		return false
 	}
-	procShowWindow.Call(panel, 9) // SW_RESTORE
-	procForeground.Call(panel)
+	u32DLL.NewProc("ShowWindow").Call(panel, 9)
+	u32DLL.NewProc("SetForegroundWindow").Call(panel)
 	return true
 }
 
-const (
-	windowCSSWidth  = 560
-	windowCSSHeight = 760
-)
-
 func scaledWindowSize() (uint, uint) {
-	dpi, _, _ := procGetDpiForSystem.Call()
+	dpi, _, _ := u32DLL.NewProc("GetDpiForSystem").Call()
 	if dpi == 0 {
 		dpi = 96
 	}
 	return uint(windowCSSWidth * int(dpi) / 96), uint(windowCSSHeight * int(dpi) / 96)
 }
 
-func hideLauncherConsole() {
-	console, _, _ := procGetConsoleWindow.Call()
-	if console != 0 {
-		procShowWindow.Call(console, 0)
-	}
-}
-
 func launcherNotify(title, message string, flags uintptr) {
 	t, errT := syscall.UTF16PtrFromString(title)
 	m, errM := syscall.UTF16PtrFromString(message)
-	if errT != nil || errM != nil {
-		return
+	if errT == nil && errM == nil {
+		u32DLL.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), flags)
 	}
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), flags)
 }
 
-func openDashboardWindow(endpoint dashboardEndpoint, dataDir string) (ok bool) {
+func openDashboardWindow(ep dashboardEndpoint, dataDir string) (ok bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	u, err := dashboardURL(endpoint)
+	u, err := dashboardURL(ep)
 	if err != nil {
 		return false
 	}
@@ -133,80 +359,55 @@ func openDashboardWindow(endpoint dashboardEndpoint, dataDir string) (ok bool) {
 	session := &panelSession{dataDir: dataDir}
 	session.initEntry()
 	defer procDestroyPanelWindow.Call(session.entry)
-	// The panel lives only as long as the daemon that serves it: Quit Yozora,
-	// a crash, or a shutdown that races this launch all close it.
-	go watchDaemonExit(endpoint.PID, dataDir, session.Quit)
-	factory := func() panelView {
+	go watchDaemonExit(ep.PID, dataDir, session.Quit)
+	return runPanelLifecycle(session, u.String(), func() panelView {
 		w := webview.NewWithOptions(webview.WebViewOptions{
 			AutoFocus: true, DataPath: filepath.Join(dataDir, "webview"),
-			WindowOptions: webview.WindowOptions{Title: "Yozora", Width: width, Height: height, IconId: 1, Center: true},
+			WindowOptions: webview.WindowOptions{Title: appWindowTitle, Width: width, Height: height, IconId: 1, Center: true},
 		})
 		if w == nil {
 			return nil
 		}
 		return &nativePanelView{WebView: w, dataDir: dataDir}
-	}
-	return runPanelLifecycle(session, u.String(), factory)
+	})
 }
 
-// panelSession is the state of the one panel window this process shows.
 type panelSession struct {
-	mu            sync.Mutex
-	panel         panelView
-	entry         uintptr
-	panelHwnd     uintptr
-	dataDir       string
-	quitRequested atomic.Bool
+	mu               sync.Mutex
+	panel            panelView
+	entry, panelHwnd uintptr
+	dataDir          string
+	quitRequested    atomic.Bool
 }
 
 func (a *panelSession) initEntry() {
-	a.entry = createPanelEntry(0)
-	if a.entry == 0 {
+	if a.entry = createPanelEntry(0); a.entry == 0 {
 		launcherLog(a.dataDir, "panel entry unavailable; a second launch cannot focus this panel")
 	}
 }
 
-// Quit closes the panel from any goroutine. A quit that lands while the window
-// is still being created is honoured once runPanelLifecycle publishes it.
-func (a *panelSession) Quit() {
-	a.quitRequested.Store(true)
-	a.closePanel()
-}
+func (a *panelSession) Quit() { a.quitRequested.Store(true); a.closePanel() }
 
 func (a *panelSession) closePanel() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.panelHwnd != 0 {
-		procPostPanelMessage.Call(a.panelHwnd, 0x0010, 0, 0)
+		u32DLL.NewProc("PostMessageW").Call(a.panelHwnd, 0x0010, 0, 0)
 	}
 }
 
-const (
-	synchronize     = 0x00100000
-	waitInfinite    = 0xFFFFFFFF
-	errInvalidParam = syscall.Errno(87)
-)
-
-var (
-	procOpenProcess         = syscall.NewLazyDLL("kernel32.dll").NewProc("OpenProcess")
-	procWaitForSingleObject = syscall.NewLazyDLL("kernel32.dll").NewProc("WaitForSingleObject")
-	procCloseHandle         = syscall.NewLazyDLL("kernel32.dll").NewProc("CloseHandle")
-)
-
-// watchDaemonExit calls onExit once the daemon process pid has ended. It parks
-// in one blocking wait, so it costs no CPU while the panel is open.
 func watchDaemonExit(pid int, dataDir string, onExit func()) {
-	h, _, err := procOpenProcess.Call(synchronize, 0, uintptr(pid))
+	h, _, err := k32DLL.NewProc("OpenProcess").Call(0x00100000, 0, uintptr(pid))
 	if h == 0 {
-		if err == errInvalidParam {
-			onExit() // Already gone.
-			return
+		if err == syscall.Errno(87) {
+			onExit()
+		} else {
+			launcherLog(dataDir, fmt.Sprintf("cannot watch daemon pid %d: %v", pid, err))
 		}
-		launcherLog(dataDir, fmt.Sprintf("cannot watch daemon pid %d: %v", pid, err))
 		return
 	}
-	defer procCloseHandle.Call(h)
-	procWaitForSingleObject.Call(h, waitInfinite)
+	defer k32DLL.NewProc("CloseHandle").Call(h)
+	k32DLL.NewProc("WaitForSingleObject").Call(h, 0xFFFFFFFF)
 	onExit()
 }
 
@@ -215,24 +416,25 @@ type panelWindowHook struct {
 	actions  *panelSession
 }
 
-var panelWindowHooks = struct {
-	sync.RWMutex
-	windows map[uintptr]panelWindowHook
-}{windows: make(map[uintptr]panelWindowHook)}
-
-var panelWindowProcCallback = syscall.NewCallback(panelWindowProc)
+var (
+	panelWindowHooks = struct {
+		sync.RWMutex
+		windows map[uintptr]panelWindowHook
+	}{windows: make(map[uintptr]panelWindowHook)}
+	panelWindowProcCallback = syscall.NewCallback(panelWindowProc)
+)
 
 func installPanelWindowHook(hwnd uintptr, actions *panelSession) error {
 	if hwnd == 0 {
 		return fmt.Errorf("empty panel HWND")
 	}
-	setter := procSetWindowLongPtrW
+	name := "SetWindowLongPtrW"
 	if unsafe.Sizeof(uintptr(0)) == 4 {
-		setter = syscall.NewLazyDLL("user32.dll").NewProc("SetWindowLongW")
+		name = "SetWindowLongW"
 	}
-	original, _, _ := setter.Call(hwnd, ^uintptr(3), panelWindowProcCallback)
+	original, _, _ := u32DLL.NewProc(name).Call(hwnd, ^uintptr(3), panelWindowProcCallback)
 	if original == 0 {
-		return fmt.Errorf("%s(GWLP_WNDPROC) failed", setter.Name)
+		return fmt.Errorf("%s(GWLP_WNDPROC) failed", name)
 	}
 	panelWindowHooks.Lock()
 	panelWindowHooks.windows[hwnd] = panelWindowHook{original: original, actions: actions}
@@ -248,16 +450,14 @@ func panelWindowProc(hwnd, msg, wp, lp uintptr) uintptr {
 		a := hook.actions
 		a.mu.Lock()
 		view := a.panel
-		a.panel = nil
-		a.panelHwnd = 0
+		a.panel, a.panelHwnd = nil, 0
 		a.mu.Unlock()
 		setPanelEntry(a.entry, 0)
 		if view != nil {
 			view.teardown()
 		}
 	}
-
-	r, _, _ := procCallWindowProcW.Call(hook.original, hwnd, msg, wp, lp)
+	r, _, _ := u32DLL.NewProc("CallWindowProcW").Call(hook.original, hwnd, msg, wp, lp)
 	if msg == 0x0082 {
 		panelWindowHooks.Lock()
 		delete(panelWindowHooks.windows, hwnd)
@@ -267,15 +467,12 @@ func panelWindowProc(hwnd, msg, wp, lp uintptr) uintptr {
 }
 
 func launcherLog(dataDir, line string) {
-	f, err := os.OpenFile(filepath.Join(dataDir, "launcher.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
+	if f, err := os.OpenFile(filepath.Join(dataDir, "launcher.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
+		_ = f.Close()
 	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
 }
 
-// panelView keeps lifecycle tests independent of an installed WebView2 runtime.
 type panelView interface {
 	Navigate(string)
 	Run()
@@ -286,7 +483,7 @@ type panelView interface {
 type nativePanelView struct {
 	webview.WebView
 	dataDir string
-	closed  bool // Accessed only by the locked panel thread.
+	closed  bool
 }
 
 func chromiumFromView(view any) (*edge.Chromium, bool) {
@@ -294,17 +491,13 @@ func chromiumFromView(view any) (*edge.Chromium, bool) {
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return nil, false
 	}
-	field := v.Elem().FieldByName("browser")
-	if !field.IsValid() || !field.CanAddr() {
-		return nil, false
+	if field := v.Elem().FieldByName("browser"); field.IsValid() && field.CanAddr() {
+		chromium, ok := reflect.NewAt(field.Type(), field.Addr().UnsafePointer()).Elem().Interface().(*edge.Chromium)
+		return chromium, ok && chromium != nil
 	}
-	value := reflect.NewAt(field.Type(), field.Addr().UnsafePointer()).Elem().Interface()
-	chromium, ok := value.(*edge.Chromium)
-	return chromium, ok && chromium != nil
+	return nil, false
 }
 
-// COM interfaces begin with a vtable pointer. Retain pointers as pointers until
-// the syscall boundary so vet/checkptr can track their provenance.
 func callPanelCOM(object unsafe.Pointer, slot int) uintptr {
 	table := *(*unsafe.Pointer)(object)
 	method := *(*uintptr)(unsafe.Add(table, uintptr(slot)*unsafe.Sizeof(uintptr(0))))
@@ -322,37 +515,26 @@ func (v *nativePanelView) teardown() {
 		launcherLog(v.dataDir, "webview teardown: browser field unavailable or incompatible")
 		return
 	}
-	if controller := browser.GetController(); controller != nil {
-		hr := callPanelCOM(unsafe.Pointer(controller), 24) // ICoreWebView2Controller::Close
-		if int32(hr) < 0 {
+	if c := browser.GetController(); c != nil {
+		if hr := callPanelCOM(unsafe.Pointer(c), 24); int32(hr) < 0 {
 			launcherLog(v.dataDir, fmt.Sprintf("webview Close: HRESULT %#x", hr))
 		}
-		callPanelCOM(unsafe.Pointer(controller), 2) // Balance the library's AddRef.
+		callPanelCOM(unsafe.Pointer(c), 2)
 	}
-	if environment := browser.Environment(); environment != nil {
-		callPanelCOM(unsafe.Pointer(environment), 2)
+	if env := browser.Environment(); env != nil {
+		callPanelCOM(unsafe.Pointer(env), 2)
 	}
 	runtime.KeepAlive(browser)
 }
 
-var (
-	procPostPanelMessage   = syscall.NewLazyDLL("user32.dll").NewProc("PostMessageW")
-	procIsPanelWindow      = syscall.NewLazyDLL("user32.dll").NewProc("IsWindow")
-	procDestroyPanelWindow = syscall.NewLazyDLL("user32.dll").NewProc("DestroyWindow")
-)
-
 func setPanelEntry(entry, panel uintptr) {
-	if entry == 0 {
-		return
+	if entry != 0 {
+		prop, _ := syscall.UTF16PtrFromString(panelHWNDProp)
+		u32DLL.NewProc("SetPropW").Call(entry, uintptr(unsafe.Pointer(prop)), panel)
 	}
-	prop, _ := syscall.UTF16PtrFromString(panelHWNDProp)
-	procSetPropW.Call(entry, uintptr(unsafe.Pointer(prop)), panel)
 }
 
-// runPanelLifecycle shows one panel window and returns when it closes; the
-// process then exits. It reports false only when no view could be created, so
-// the caller can fall back to the browser.
-func runPanelLifecycle(a *panelSession, url string, factory func() panelView) bool {
+func runPanelLifecycle(a *panelSession, u string, factory func() panelView) bool {
 	if a.quitRequested.Load() {
 		return true
 	}
@@ -369,9 +551,7 @@ func runPanelLifecycle(a *panelSession, url string, factory func() panelView) bo
 	if err := installPanelWindowHook(hwnd, a); err != nil {
 		launcherLog(a.dataDir, "panel close hook: "+err.Error())
 	}
-	view.Navigate(url)
-	// Quit stores the flag before reading panelHwnd under the lock, so a quit
-	// that ran while the factory was busy is caught here.
+	view.Navigate(u)
 	if a.quitRequested.Load() {
 		a.closePanel()
 	}
@@ -387,23 +567,22 @@ func runPanelLifecycle(a *panelSession, url string, factory func() panelView) bo
 	return true
 }
 
-var procAllowSetForegroundWindow = syscall.NewLazyDLL("user32.dll").NewProc("AllowSetForegroundWindow")
+var (
+	_ tray.Controller = (*daemonTray)(nil)
+	_ tray.TrackHider = (*daemonTray)(nil)
+)
 
-const asfwAny = uintptr(0xFFFFFFFF)
-
-// daemonTray is the serve daemon's side of the tray icon. The icon lives as
-// long as the daemon; the panel is a separate, short-lived process.
 type daemonTray struct {
 	cfg       *config.Holder
-	stop      func() // cancels serve's context
+	stop      func()
 	dataDir   string
-	panelLive bool // the dashboard server is listening and its endpoint written
+	panelLive bool
 	eng       *presence.Engine
 	quitting  atomic.Bool
 	update    *update.Service
+	dev       any
 }
 
-// UpdateVersion is the newer version the tray offers, or "" when there is none.
 func (d *daemonTray) UpdateVersion() string {
 	if d.update == nil || !d.update.Active() || !d.cfg.Get().Update.Check {
 		return ""
@@ -412,8 +591,6 @@ func (d *daemonTray) UpdateVersion() string {
 	return v
 }
 
-// InstallUpdate runs when the user picks the tray's update row. Progress and
-// errors are only visible in the panel, so a failure is also said out loud.
 func (d *daemonTray) InstallUpdate() {
 	go func() {
 		if err := d.update.Install(context.Background()); err != nil && !errors.Is(err, update.ErrBusy) {
@@ -428,34 +605,29 @@ func (d *daemonTray) ShowPanel() {
 		return
 	}
 	if !d.panelLive {
-		go d.explainPanelOff()
+		go func() {
+			cfgPath, _, _ := config.Paths()
+			if err := ensureDashboardConfig(cfgPath); err != nil {
+				launcherNotify("Yozora", "Could not prepare the settings file:\n"+err.Error(), notifyError)
+				return
+			}
+			launcherNotify("Yozora", "The control panel is not available in this session. Quit Yozora and open it again to use it.", notifyInfo)
+		}()
 		return
 	}
 	if focusRunningPanel() {
 		return
 	}
-	// Explorer lets the icon's owner take the foreground after a click; pass
-	// that on so the panel process can raise its window.
-	procAllowSetForegroundWindow.Call(asfwAny)
+	u32DLL.NewProc("AllowSetForegroundWindow").Call(uintptr(0xFFFFFFFF))
 	exe, err := daemonExecutable()
 	if err == nil {
-		err = spawnPanel(exe)
+		err = spawnSelf(exe, "panel", false)
 	}
 	if err != nil {
 		log.Printf("tray: open control panel: %v", err)
 	}
 }
 
-func (d *daemonTray) explainPanelOff() {
-	cfgPath, _, _ := config.Paths()
-	if err := ensureDashboardConfig(cfgPath); err != nil {
-		launcherNotify("Yozora", "Could not prepare the settings file:\n"+err.Error(), notifyError)
-		return
-	}
-	launcherNotify("Yozora", "The control panel is not available in this session. Quit Yozora and open it again to use it.", notifyInfo)
-}
-
-// Language gives the tray menu the panel's language setting.
 func (d *daemonTray) Language() string {
 	if d.cfg == nil {
 		return config.DefaultLanguage
@@ -464,19 +636,77 @@ func (d *daemonTray) Language() string {
 }
 
 func (d *daemonTray) Quit() {
-	if !d.quitting.CompareAndSwap(false, true) {
-		return
+	if d.quitting.CompareAndSwap(false, true) {
+		log.Println("tray: quit requested")
+		d.stop()
 	}
-	log.Println("tray: quit requested")
-	d.stop()
 }
 
-// startDaemonTray shows the tray icon for the life of the serve daemon. The
-// returned func removes the icon and waits briefly for the tray thread, so no
-// stale icon is left behind when the process exits.
-func startDaemonTray(cfg *config.Holder, stop func(), dataDir string, panelLive bool, eng *presence.Engine, upd *update.Service) func() {
-	t := tray.New(&daemonTray{cfg: cfg, stop: stop, dataDir: dataDir, panelLive: panelLive, eng: eng, update: upd})
-	done := make(chan struct{})
+func (d *daemonTray) MenuState() tray.State {
+	var st tray.State
+	if d.eng != nil {
+		s := d.eng.Status()
+		st.Title, st.Artist, st.Paused, st.Hidden, st.CanHide = s.Title, s.Artist, s.Paused, s.Hidden, d.cfg != nil && strings.TrimSpace(s.Title) != "" && (s.Dev == nil || !s.Dev.Active)
+	}
+	if d.cfg != nil {
+		blocked := d.cfg.Get().Sources.Blocked
+		st.Sources = map[string]bool{}
+		for _, key := range []string{"youtube", "twitch", "youtube_tabs"} {
+			st.Sources[key] = !player.IsBlocked(player.Track{Source: key}, blocked)
+		}
+	}
+	st.DevProjectNames = d.devProjectState()
+	return st
+}
+
+func (d *daemonTray) asyncCfg(label string, fn func() error) {
+	go func() {
+		if err := fn(); err != nil {
+			log.Printf("tray: %s: %v", label, err)
+		}
+	}()
+}
+
+func (d *daemonTray) HideTrack(title, artist string) {
+	if d.cfg != nil && strings.TrimSpace(title) != "" {
+		d.asyncCfg("hide song", func() error {
+			return server.AddHiddenRule(d.cfg.Path(), d.cfg, player.HiddenRule{Artist: artist, Title: title})
+		})
+	}
+}
+
+func (d *daemonTray) UnhideTrack(title, artist string) {
+	if d.cfg != nil && strings.TrimSpace(title) != "" {
+		d.asyncCfg("show song", func() error {
+			return server.UnhideTrack(d.cfg.Path(), d.cfg, player.Track{Title: title, Artist: artist})
+		})
+	}
+}
+
+func (d *daemonTray) SetSource(key string, on bool) {
+	if d.cfg != nil {
+		d.asyncCfg("save "+key+" switch", func() error { return server.SetSourceEnabled(d.cfg.Path(), d.cfg, key, on) })
+	}
+}
+
+func (d *daemonTray) PauseFor(dur time.Duration) {
+	if d.eng != nil {
+		d.eng.Pause(time.Now().Add(dur))
+	}
+}
+func (d *daemonTray) PauseUntilResumed() {
+	if d.eng != nil {
+		d.eng.Pause(time.Time{})
+	}
+}
+func (d *daemonTray) Resume() {
+	if d.eng != nil {
+		d.eng.Resume()
+	}
+}
+
+func startDaemonTray(cfg *config.Holder, stop func(), dataDir string, panelLive bool, eng *presence.Engine, upd *update.Service, dev any) func() {
+	t, done := tray.New(&daemonTray{cfg: cfg, stop: stop, dataDir: dataDir, panelLive: panelLive, eng: eng, update: upd, dev: dev}), make(chan struct{})
 	go func() {
 		defer close(done)
 		if err := t.Run(); err != nil {

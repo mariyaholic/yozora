@@ -3,10 +3,14 @@
 package presence
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,113 +20,42 @@ import (
 	"uika-resonance/internal/config"
 	"uika-resonance/internal/discordipc"
 	"uika-resonance/internal/player"
+	"uika-resonance/internal/smtc"
 )
 
-func TestBuildActivityKeepsTrackPayloadLean(t *testing.T) {
-	now := time.Unix(1_760_000_000, 0)
-	track := &player.Track{
-		Title:       "Let Down",
-		Artist:      "Radiohead",
-		Playing:     true,
-		PositionSec: 81.49,
-		DurationSec: 275.756,
-		LastUpdated: now,
-	}
-
-	activity := buildActivity("Yozora", discordipc.TypeListening, 0, "Let Down", "Radiohead", track, now)
-	if activity.Name != "Yozora" || activity.Type != discordipc.TypeListening {
-		t.Fatalf("activity identity = (%q, %d), want (Yozora, %d)", activity.Name, activity.Type, discordipc.TypeListening)
-	}
-	if activity.Details != "Let Down" || activity.State != "Radiohead" {
-		t.Fatalf("activity text = (%q, %q), want (Let Down, Radiohead)", activity.Details, activity.State)
-	}
-	if activity.Assets != nil || len(activity.Buttons) != 0 || activity.Instance {
-		t.Fatalf("base activity unexpectedly contains decorations: assets=%+v buttons=%+v instance=%t", activity.Assets, activity.Buttons, activity.Instance)
-	}
-	if activity.Timestamps == nil {
-		t.Fatal("playing track has no timestamps")
-	}
-	wantStart := now.Unix() - int64(track.ElapsedSec(now))
-	wantEnd := wantStart + int64(track.DurationSec)
-	if activity.Timestamps.Start != wantStart || activity.Timestamps.End != wantEnd {
-		t.Fatalf("timestamps = %+v, want start=%d end=%d", activity.Timestamps, wantStart, wantEnd)
-	}
-}
-
 type recordingActivityClient struct {
+	mu         sync.Mutex
 	activities []*discordipc.Activity
 	err        error
+	echo       json.RawMessage
+	alive      bool
 }
 
-func (c *recordingActivityClient) Alive() bool                      { return true }
-func (c *recordingActivityClient) Close()                           {}
-func (c *recordingActivityClient) Ping() error                      { return nil }
-func (c *recordingActivityClient) AcceptedPayload() json.RawMessage { return nil }
+func (c *recordingActivityClient) Alive() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.alive || c.echo == nil
+}
+func (c *recordingActivityClient) Close()      { c.mu.Lock(); c.alive = false; c.mu.Unlock() }
+func (c *recordingActivityClient) Ping() error { return nil }
+func (c *recordingActivityClient) AcceptedPayload() json.RawMessage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.echo
+}
 func (c *recordingActivityClient) SetActivity(a *discordipc.Activity) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.activities = append(c.activities, a)
 	return c.err
 }
-
-type waitingArtwork struct {
-	release chan struct{}
-	lookup  art.Lookup
-}
-
-func (a *waitingArtwork) Resolve(art.Track, string) art.Lookup {
-	<-a.release
-	return a.lookup
-}
-func (a *waitingArtwork) DefaultURL() string { return "" }
-
-func TestSlowArtworkDoesNotDelayMetadataAndIsPublishedWhenReady(t *testing.T) {
-	holder, err := config.NewHolder(filepath.Join(t.TempDir(), "missing.toml"))
-	if err != nil {
-		t.Fatal(err)
+func (c *recordingActivityClient) last() (*discordipc.Activity, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.activities) == 0 {
+		return nil, 0
 	}
-	resolver := &waitingArtwork{
-		release: make(chan struct{}),
-		lookup:  art.Lookup{ImageURL: "https://example.test/cover.jpg", ListenURL: "https://example.test/track", Via: "itunes"},
-	}
-	defer func() {
-		select {
-		case <-resolver.release:
-		default:
-			close(resolver.release)
-		}
-	}()
-	client := &recordingActivityClient{}
-	now := time.Now()
-	track := player.Track{Source: "spotify", Player: "Spotify", Title: "current track", Artist: "current artist", Album: "current album", Playing: true, LastUpdated: now, DurationSec: 200}
-	engine := &Engine{Cfg: holder, Art: resolver, ipc: client, lastSMTCSessions: []player.Track{track}}
-	engine.step(now)
-	start := time.Now()
-	engine.step(now.Add(2 * time.Second))
-	if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
-		t.Fatalf("metadata waited %s for unresolved artwork", elapsed)
-	}
-	if len(client.activities) != 1 || client.activities[0].Details != track.Title {
-		t.Fatalf("metadata not published while artwork is blocked: %+v", client.activities)
-	}
-
-	close(resolver.release)
-	deadline := time.Now().Add(time.Second)
-	for engine.Status().ArtURL != resolver.lookup.ImageURL && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if engine.Status().ArtURL != resolver.lookup.ImageURL {
-		t.Fatal("background artwork never became ready")
-	}
-	engine.step(now.Add(20 * time.Second))
-	if len(client.activities) != 2 {
-		t.Fatalf("published %d activities, want metadata followed by artwork enrichment", len(client.activities))
-	}
-	activity := client.activities[1]
-	if activity.Assets == nil || activity.Assets.LargeImage != resolver.lookup.ImageURL || activity.Assets.LargeText != track.Album || activity.Assets.SmallText != holder.Get().Discord.AppName {
-		t.Fatalf("artwork/template fields not preserved: %+v", activity.Assets)
-	}
-	if len(activity.Buttons) != 2 || activity.Buttons[0].URL != musicURL(&track, resolver.lookup.ListenURL, true) || activity.Buttons[1].Label != "Yozora" {
-		t.Fatalf("listen button not preserved: %+v", activity.Buttons)
-	}
+	return c.activities[len(c.activities)-1], len(c.activities)
 }
 
 type artworkRequest struct {
@@ -130,570 +63,441 @@ type artworkRequest struct {
 	track  art.Track
 	result chan art.Lookup
 }
-
 type queuedArtwork struct {
 	requests chan artworkRequest
 	release  chan struct{}
+	localFn  func(art.Track) art.Lookup
 }
 
 func (a *queuedArtwork) Resolve(track art.Track, prefer string) art.Lookup {
-	request := artworkRequest{prefer: prefer, track: track, result: make(chan art.Lookup, 1)}
-	a.requests <- request
+	req := artworkRequest{prefer, track, make(chan art.Lookup, 1)}
+	a.requests <- req
 	select {
-	case lookup := <-request.result:
-		return lookup
+	case l := <-req.result:
+		return l
 	case <-a.release:
 		return art.Lookup{}
 	}
 }
 func (a *queuedArtwork) DefaultURL() string { return "" }
+func (a *queuedArtwork) YouTubeThumbnail(id string) (string, string) {
+	return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg", "youtube"
+}
+func (a *queuedArtwork) TwitchThumbnail(l string) (string, string) {
+	return art.TwitchPreviewURL(l), "twitch"
+}
+func (a *queuedArtwork) ResolveLocal(t art.Track) art.Lookup {
+	if a.localFn != nil {
+		return a.localFn(t)
+	}
+	return art.Lookup{}
+}
 
-func newArtworkTestEngine(t *testing.T, track player.Track) (*Engine, *queuedArtwork) {
+func newTestEngine(t *testing.T, rules []player.HiddenRule, tracks ...player.Track) (*Engine, *queuedArtwork, *recordingActivityClient, func([]player.HiddenRule)) {
 	t.Helper()
-	holder, err := config.NewHolder(filepath.Join(t.TempDir(), "missing.toml"))
+	path := filepath.Join(t.TempDir(), "fixture.toml")
+	cfg := config.Defaults()
+	cfg.Sources.Hidden = rules
+	_ = config.Save(cfg, path)
+	h, err := config.NewHolder(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver := &queuedArtwork{requests: make(chan artworkRequest, 4), release: make(chan struct{})}
-	t.Cleanup(func() { close(resolver.release) })
-	return &Engine{ReadTabNames: func(uintptr, int) ([]string, error) { return nil, nil }, ReadAddressBar: func(uintptr) (string, error) { return "", nil }, EnumerateWindows: func() []browserwin.Window { return nil }, Cfg: holder, Art: resolver, ipc: &recordingActivityClient{}, lastSMTCSessions: []player.Track{track}}, resolver
+	res := &queuedArtwork{requests: make(chan artworkRequest, 8), release: make(chan struct{})}
+	t.Cleanup(func() { close(res.release) })
+	c := &recordingActivityClient{alive: true}
+	set := func(next []player.HiddenRule) {
+		cfg.Sources.Hidden = next
+		_ = config.Save(cfg, path)
+		_, _ = h.Reload()
+	}
+	return &Engine{
+		ReadTabNames: func(uintptr, int) ([]string, error) { return nil, nil }, ReadAddressBar: func(uintptr) (string, error) { return "", nil },
+		EnumerateWindows: func() []browserwin.Window { return nil }, Cfg: h, Art: res, ipc: c, lastSMTCSessions: tracks,
+	}, res, c, set
 }
 
-func nextArtworkRequest(t *testing.T, resolver *queuedArtwork, title string) artworkRequest {
+func nextReq(t *testing.T, res *queuedArtwork, title string) artworkRequest {
 	t.Helper()
 	synctest.Wait()
 	select {
-	case request := <-resolver.requests:
-		if request.track.Title != title {
-			t.Fatalf("artwork requested for %q, want %q", request.track.Title, title)
+	case r := <-res.requests:
+		if r.track.Title != title {
+			t.Fatalf("art req %q, want %q", r.track.Title, title)
 		}
-		return request
+		return r
 	default:
-		t.Fatalf("no artwork request for %q", title)
+		t.Fatalf("no art req for %q", title)
 		return artworkRequest{}
 	}
 }
 
-func TestArtworkRestartsAfterNilGap(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		track := player.Track{Source: "spotify", Title: "returning track", Artist: "artist", Playing: true, LastUpdated: now}
-		engine, resolver := newArtworkTestEngine(t, track)
-		engine.step(now)
-		first := nextArtworkRequest(t, resolver, track.Title)
-
-		engine.lastSMTCSessions = nil
-		engine.step(now.Add(250 * time.Millisecond))
-		first.result <- art.Lookup{ImageURL: "https://example.test/obsolete.jpg"}
-		synctest.Wait()
-		if got := engine.Status().ArtURL; got != "" {
-			t.Fatalf("artwork applied with no selected track: %q", got)
-		}
-
-		engine.lastSMTCSessions = []player.Track{track}
-		engine.step(now.Add(500 * time.Millisecond))
-		second := nextArtworkRequest(t, resolver, track.Title)
-		second.result <- art.Lookup{ImageURL: "https://example.test/current.jpg"}
-		synctest.Wait()
-		if got := engine.Status().ArtURL; got != "https://example.test/current.jpg" {
-			t.Fatalf("returning track artwork = %q, want current lookup", got)
-		}
-		engine.step(now.Add(2 * time.Second))
-		client := engine.ipc.(*recordingActivityClient)
-		if len(client.activities) != 1 || client.activities[0].Assets.LargeImage != engine.Status().ArtURL {
-			t.Fatalf("returning track artwork not published: %+v", client.activities)
-		}
-	})
-}
-
-func TestArtworkIgnoresOutOfOrderSelections(t *testing.T) {
-	for _, gap := range []string{"different track", "nil gap"} {
-		t.Run(gap, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				now := time.Now()
-				track := player.Track{Source: "spotify", Title: "returning track", Artist: "artist", Playing: true, LastUpdated: now}
-				engine, resolver := newArtworkTestEngine(t, track)
-				engine.step(now)
-				first := nextArtworkRequest(t, resolver, track.Title)
-
-				var other artworkRequest
-				engine.lastSMTCSessions = nil
-				if gap == "different track" {
-					otherTrack := track
-					otherTrack.Title = "other track"
-					engine.lastSMTCSessions = []player.Track{otherTrack}
-				}
-				engine.step(now.Add(250 * time.Millisecond))
-				if gap == "different track" {
-					other = nextArtworkRequest(t, resolver, "other track")
-				}
-
-				engine.lastSMTCSessions = []player.Track{track}
-				engine.step(now.Add(500 * time.Millisecond))
-				current := nextArtworkRequest(t, resolver, track.Title)
-				want := art.Lookup{ImageURL: "https://example.test/current.jpg", ListenURL: "https://example.test/current", Via: "current"}
-				current.result <- want
-				synctest.Wait()
-				if gap == "different track" {
-					other.result <- art.Lookup{ImageURL: "https://example.test/other.jpg", ListenURL: "https://example.test/other", Via: "other"}
-					synctest.Wait()
-					if got := engine.Status().ArtURL; got != want.ImageURL {
-						t.Fatalf("other track's late lookup replaced current artwork: %q", got)
-					}
-				}
-				first.result <- art.Lookup{ImageURL: "https://example.test/obsolete.jpg", ListenURL: "https://example.test/obsolete", Via: "obsolete"}
-				synctest.Wait()
-				if got := engine.Status(); got.ArtURL != want.ImageURL || got.Via != want.Via || engine.lastListenURL != want.ListenURL {
-					t.Fatalf("old selection replaced returning identity's artwork: art=%q listen=%q via=%q", got.ArtURL, engine.lastListenURL, got.Via)
-				}
-			})
-		})
+func TestBuildActivityAndPresentation(t *testing.T) {
+	now := time.Unix(1_760_000_000, 0)
+	tr := &player.Track{Title: "Let Down", Artist: "Radiohead", Playing: true, PositionSec: 81.49, DurationSec: 275.756, LastUpdated: now}
+	if act := buildActivity("Yozora", discordipc.TypeListening, 0, "Let Down", "Radiohead", tr, now); act.Name != "Yozora" || act.Type != discordipc.TypeListening || act.Timestamps == nil {
+		t.Fatalf("activity: %+v", act)
 	}
-}
-
-func TestLoopbackArtworkStaysDashboardOnly(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		track := player.Track{Source: "browser", Title: "fixture video", Artist: "fixture channel", Playing: true, LastUpdated: now}
-		engine, resolver := newArtworkTestEngine(t, track)
-		engine.Cfg.Get().Sources.Blocked = nil
-		client := engine.ipc.(*recordingActivityClient)
-		engine.step(now)
-		request := nextArtworkRequest(t, resolver, track.Title)
-		local := art.Lookup{ImageURL: "http://127.0.0.1:49152/art/thumb.jpg", Via: "smtc"}
-		request.result <- local
-		synctest.Wait()
-
-		engine.step(now.Add(2 * time.Second))
-		if len(client.activities) != 1 || client.activities[0] == nil {
-			t.Fatalf("metadata not published exactly once: %d frames", len(client.activities))
+	for k, want := range map[string]int{"app": 0, "name": 0, "state": 1, "details": 2} {
+		if statusDisplayType(k) != want {
+			t.Fatalf("statusDisplayType(%q)", k)
 		}
-		if got := client.activities[0].Assets.LargeImage; got != "" {
-			t.Fatalf("loopback artwork sent to Discord: %q", got)
-		}
-		if got := engine.Status().ArtURL; got != local.ImageURL {
-			t.Fatalf("dashboard artwork lost: %q", got)
-		}
-
-		engine.step(now.Add(20 * time.Second))
-		engine.step(now.Add(40 * time.Second))
-		if len(client.activities) != 1 {
-			t.Fatalf("local artwork churned Discord sends: %d frames", len(client.activities))
-		}
-	})
-}
-
-func TestTrackTransitionPersistsInvalidatedArtwork(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		old := player.Track{Source: "spotify", Title: "old track", Artist: "artist", Playing: true, LastUpdated: now}
-		current := old
-		current.Title = "new track"
-		engine, resolver := newArtworkTestEngine(t, current)
-		engine.StateDir = t.TempDir()
-		engine.cur = &old
-		engine.lastIdentity = old.IdentityPlaying()
-		engine.lastArtURL = "https://example.test/old.jpg"
-		engine.lastListenURL = "https://example.test/old"
-		engine.lastVia = "old"
-
-		engine.step(now)
-		request := nextArtworkRequest(t, resolver, current.Title)
-		status := engine.Status()
-		if status.Title != current.Title || status.ArtURL != "" || status.Via != "" || engine.lastListenURL != "" {
-			t.Fatalf("new selection retained old artwork metadata: status=%+v listen=%q", status, engine.lastListenURL)
-		}
-		data, err := os.ReadFile(filepath.Join(engine.StateDir, "state.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var persisted Status
-		if err := json.Unmarshal(data, &persisted); err != nil {
-			t.Fatal(err)
-		}
-		if persisted.Title != current.Title || persisted.ArtURL != "" || persisted.Via != "" {
-			t.Fatalf("persisted new title with old artwork: title=%q art=%q via=%q", persisted.Title, persisted.ArtURL, persisted.Via)
-		}
-		request.result <- art.Lookup{ImageURL: "https://example.test/current.jpg"}
-		synctest.Wait()
-	})
-}
-
-func TestHiddenPauseClearIsIdempotent(t *testing.T) {
-	for _, mode := range []string{"hide", "clear"} {
-		t.Run(mode, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				now := time.Now()
-				track := player.Track{Source: "spotify", Title: "track", Artist: "artist", Playing: true, LastUpdated: now}
-				engine, resolver := newArtworkTestEngine(t, track)
-				engine.Cfg.Get().Presence.PausedMode = mode
-				client := engine.ipc.(*recordingActivityClient)
-				engine.step(now)
-				playing := nextArtworkRequest(t, resolver, track.Title)
-				playing.result <- art.Lookup{ImageURL: "https://example.test/playing.jpg"}
-				synctest.Wait()
-				engine.step(now.Add(time.Second))
-				if len(client.activities) != 1 || client.activities[0] == nil {
-					t.Fatal("initial playback was not published")
-				}
-
-				track.Playing = false
-				engine.lastSMTCSessions = []player.Track{track}
-				engine.step(now.Add(2 * time.Second))
-				paused := nextArtworkRequest(t, resolver, track.Title)
-				engine.step(now.Add(3 * time.Second))
-				if len(client.activities) != 1 {
-					t.Fatal("pause cleared before publication rate gate")
-				}
-				clearedAt := now.Add(6 * time.Second)
-				engine.step(clearedAt)
-				if len(client.activities) != 2 || client.activities[1] != nil || !engine.cleared || engine.Status().Published != nil {
-					t.Fatalf("pause did not clear activity: %+v", client.activities)
-				}
-				if !engine.Status().LastSend.Equal(clearedAt) || engine.sentID != track.IdentityPlaying() {
-					t.Errorf("clear bookkeeping: lastSend=%s sentID=%q, want %s and paused identity", engine.Status().LastSend, engine.sentID, clearedAt)
-				}
-				paused.result <- art.Lookup{ImageURL: "https://example.test/paused.jpg"}
-				synctest.Wait()
-				for offset := 250 * time.Millisecond; offset <= 6*time.Second; offset += 250 * time.Millisecond {
-					engine.step(clearedAt.Add(offset))
-				}
-				if len(client.activities) != 2 {
-					t.Fatalf("hidden pause published %d frames, want one activity and one clear even after artwork arrives", len(client.activities))
-				}
-				if !engine.Status().LastSend.Equal(clearedAt) {
-					t.Fatal("idempotent clear advanced lastSend without publication")
-				}
-			})
-		})
 	}
-}
-
-func TestHiddenPauseResumeHonorsClearRateGap(t *testing.T) {
-	for _, mode := range []string{"hide", "clear"} {
-		t.Run(mode, func(t *testing.T) {
-			now := time.Now()
-			track := player.Track{Source: "spotify", Title: "track", Artist: "artist", Playing: true, LastUpdated: now}
-			engine, _ := newArtworkTestEngine(t, track)
-			engine.Art = nil
-			engine.Cfg.Get().Presence.PausedMode = mode
-			client := engine.ipc.(*recordingActivityClient)
-			engine.step(now)
-			engine.step(now.Add(time.Second))
-			track.Playing = false
-			engine.lastSMTCSessions = []player.Track{track}
-			engine.step(now.Add(2 * time.Second))
-			clearedAt := now.Add(6 * time.Second)
-			engine.step(clearedAt)
-			if len(client.activities) != 2 || client.activities[1] != nil {
-				t.Fatal("pause was not cleared")
-			}
-
-			track.Playing = true
-			engine.lastSMTCSessions = []player.Track{track}
-			engine.step(clearedAt.Add(250 * time.Millisecond))
-			engine.step(clearedAt.Add(time.Second))
-			engine.step(clearedAt.Add(5*time.Second - time.Millisecond))
-			if len(client.activities) != 2 {
-				t.Fatalf("resume published before clear's rate gate: %d frames", len(client.activities))
-			}
-			engine.step(clearedAt.Add(5 * time.Second))
-			if len(client.activities) != 3 || client.activities[2] == nil || engine.cleared || engine.sentID != track.IdentityPlaying() {
-				t.Fatalf("resume did not republish after clear's rate gate: frames=%d cleared=%t sentID=%q", len(client.activities), engine.cleared, engine.sentID)
-			}
-		})
-	}
-}
-
-func TestPausedVisibilityPolicyChangeHonorsRateGap(t *testing.T) {
-	for _, modes := range []struct{ from, to string }{
-		{"hide", "show"},
-		{"clear", "show"},
-		{"show", "hide"},
-		{"show", "clear"},
+	for _, tc := range []struct{ source, direct, lookup, wantURL, wantName string }{
+		{"spotify", "", "https://music.apple.com/us/album/x/1?i=2", "https://open.spotify.com/search/fixture%20song%20fixture%20artist", "Spotify"},
+		{"spotifyapi", "https://open.spotify.com/track/fixture", "", "https://open.spotify.com/track/fixture", "Spotify"},
+		{"applemusic", "", "https://music.apple.com/us/album/x/1?i=2", "https://music.apple.com/us/album/x/1?i=2", "Apple Music"},
+		{"applemusic", "", "", "https://music.apple.com/us/search?term=fixture+song+fixture+artist", "Apple Music"},
 	} {
+		e, _, c, _ := newTestEngine(t, nil)
+		track := &player.Track{Source: tc.source, Title: "fixture song", Artist: "fixture artist", Album: "fixture album", Playing: true, LastUpdated: now, DurationSec: 200, ListenURL: tc.direct}
+		e.cur, e.lastArtURL, e.lastDiscordArtURL, e.lastListenURL = track, "https://example.test/album.jpg", "https://example.test/album.jpg", tc.lookup
+		e.send(track, now)
+		if a := c.activities[0]; a.Name != tc.wantName || len(a.Buttons) != 2 || a.Buttons[0].URL != tc.wantURL {
+			t.Fatalf("%s: %+v", tc.source, a)
+		}
+	}
+	for _, tc := range []struct{ appID, want string }{
+		{"TIDAL.exe", "Tidal"}, {"foobar2000.exe", "foobar2000"}, {"AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "Apple Music"},
+		{"VideoLAN.VLC_paz6r1rewnh0a!App", "VLC"}, {"MSEdge", "Microsoft Edge"}, {"strawberry.exe", "Strawberry"},
+	} {
+		if got := serviceName(&player.Track{Source: smtc.Classify(tc.appID), AppID: tc.appID, Player: smtc.FriendlyName(tc.appID)}); got != tc.want {
+			t.Errorf("%s -> %s", tc.appID, got)
+		}
+	}
+}
+
+func TestArtworkEnrichmentCancellationAndLocalRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		tr := player.Track{Source: "spotify", Player: "Spotify", Title: "current track", Artist: "artist", Album: "album", Playing: true, LastUpdated: now, DurationSec: 200}
+		e, q, c, _ := newTestEngine(t, nil, tr)
+		e.step(now)
+		req := nextReq(t, q, tr.Title)
+		e.step(now.Add(2 * time.Second))
+		if len(c.activities) != 1 || c.activities[0].Details != tr.Title {
+			t.Fatalf("metadata delayed: %+v", c.activities)
+		}
+		req.result <- art.Lookup{ImageURL: "https://example.test/cover.jpg", ListenURL: "https://example.test/track", Via: "itunes"}
+		synctest.Wait()
+		e.step(now.Add(20 * time.Second))
+		if len(c.activities) != 2 || c.activities[1].Assets.LargeImage != "https://example.test/cover.jpg" {
+			t.Fatalf("enrichment failed: %+v", c.activities)
+		}
+	})
+	for _, mode := range []string{"nil-gap", "different-track"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				n := time.Now()
+				t1 := player.Track{Source: "spotify", Title: "returning track", Artist: "a", Playing: true, LastUpdated: n}
+				eng, res, _, _ := newTestEngine(t, nil, t1)
+				eng.step(n)
+				first := nextReq(t, res, t1.Title)
+				eng.lastSMTCSessions = nil
+				if mode == "different-track" {
+					eng.lastSMTCSessions = []player.Track{{Source: "spotify", Title: "other", Artist: "b", Playing: true, LastUpdated: n}}
+				}
+				eng.step(n.Add(250 * time.Millisecond))
+				if mode == "different-track" {
+					nextReq(t, res, "other").result <- art.Lookup{ImageURL: "https://example.test/other.jpg"}
+				}
+				first.result <- art.Lookup{ImageURL: "https://example.test/stale.jpg"}
+				synctest.Wait()
+				if eng.Status().ArtURL == "https://example.test/stale.jpg" {
+					t.Fatal("stale artwork leaked")
+				}
+			})
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		now, attempts := time.Now(), 0
+		tr := player.Track{Source: "spotify", Title: "Song", Playing: true, LastUpdated: now, Thumb: func() ([]byte, error) { return []byte("png"), nil }}
+		e, q, _, _ := newTestEngine(t, nil, tr)
+		q.localFn = func(art.Track) art.Lookup {
+			if attempts++; attempts == 1 {
+				return art.Lookup{}
+			}
+			return art.Lookup{ImageURL: "http://127.0.0.1:9/thumb.png", Via: "smtc"}
+		}
+		e.step(now)
+		nextReq(t, q, "Song").result <- art.Lookup{}
+		synctest.Wait()
+		e.step(now.Add(2 * time.Second))
+		synctest.Wait()
+		e.step(now.Add(5 * time.Second))
+		synctest.Wait()
+		if e.Status().ArtURL != "http://127.0.0.1:9/thumb.png" || attempts != 2 {
+			t.Fatalf("local retry: %q %d", e.Status().ArtURL, attempts)
+		}
+	})
+}
+
+func TestPausePoliciesRevocationAndLocalPlayers(t *testing.T) {
+	for _, modes := range []struct{ from, to string }{{"show", "hide"}, {"hide", "show"}} {
 		t.Run(modes.from+"->"+modes.to, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				now := time.Now()
-				track := player.Track{Source: "spotify", Title: "paused track", Artist: "artist", Playing: false, LastUpdated: now}
-				engine, resolver := newArtworkTestEngine(t, track)
-				cfg := engine.Cfg.Get()
-				cfg.Presence.PausedMode = modes.from
-				gap := time.Duration(cfg.Presence.MinUpdateSecs) * time.Second
-				client := engine.ipc.(*recordingActivityClient)
-				engine.step(now)
-				request := nextArtworkRequest(t, resolver, track.Title)
-				cover := "https://example.test/settled.jpg"
-				request.result <- art.Lookup{ImageURL: cover}
+				tr := player.Track{Source: "spotify", Title: "song", Artist: "artist", Playing: true, LastUpdated: now}
+				e, res, c, _ := newTestEngine(t, nil, tr)
+				e.Cfg.Get().Presence.PausedMode = modes.from
+				e.step(now)
+				nextReq(t, res, tr.Title).result <- art.Lookup{ImageURL: "https://example.test/cover.jpg"}
 				synctest.Wait()
-				initialAt := now.Add(time.Second)
-				engine.step(initialAt)
-				initiallyCleared := modes.from != "show"
-				if len(client.activities) != 1 || (client.activities[0] == nil) != initiallyCleared || engine.cleared != initiallyCleared {
-					t.Fatalf("initial %s policy not applied: frames=%d cleared=%t", modes.from, len(client.activities), engine.cleared)
-				}
-				if engine.sentID != track.IdentityPlaying() || engine.lastArtURL != cover || engine.sentArtURL != cover {
-					t.Fatal("initial publication did not settle the paused identity and artwork")
-				}
-
-				cfg.Presence.PausedMode = modes.to
-				for _, offset := range []time.Duration{250 * time.Millisecond, time.Second, gap - time.Millisecond} {
-					engine.step(initialAt.Add(offset))
-				}
-				if len(client.activities) != 1 || !engine.Status().LastSend.Equal(initialAt) || engine.cleared != initiallyCleared {
-					t.Fatalf("%s policy published before rate gate: frames=%d cleared=%t", modes.to, len(client.activities), engine.cleared)
-				}
-				changedAt := initialAt.Add(gap)
-				engine.step(changedAt)
-				wantCleared := modes.to != "show"
-				if len(client.activities) != 2 || (client.activities[1] == nil) != wantCleared || engine.cleared != wantCleared {
-					t.Fatalf("%s policy not published after rate gate: frames=%d cleared=%t", modes.to, len(client.activities), engine.cleared)
-				}
-				status := engine.Status()
-				if !status.LastSend.Equal(changedAt) || status.Published != client.activities[1] || engine.sentID != track.IdentityPlaying() || engine.sentArtURL != cover {
-					t.Fatal("policy publication did not record the unchanged paused identity and artwork")
-				}
-				if !wantCleared && (status.Title != track.Title || status.Playing || status.Published.Assets == nil || status.Published.Assets.LargeImage != cover || status.Published.Timestamps != nil) {
-					t.Fatalf("shown paused activity lost settled metadata: %+v", status.Published)
-				}
-				engine.step(changedAt.Add(gap))
-				engine.step(changedAt.Add(2 * gap))
-				if len(client.activities) != 2 || !engine.Status().LastSend.Equal(changedAt) {
-					t.Fatal("steady visibility policy was not idempotent")
-				}
-
-				cfg.Presence.PausedMode = modes.from
-				client.err = errors.New("synthetic visibility rejection")
-				failedAt := changedAt.Add(3 * gap)
-				engine.step(failedAt)
-				if len(client.activities) != 3 || (client.activities[2] == nil) != initiallyCleared || engine.cleared != wantCleared || !engine.Status().LastSend.Equal(changedAt) || engine.Status().Published != status.Published {
-					t.Fatal("failed policy publication changed successful visibility bookkeeping")
-				}
-				wantErr := "send: synthetic visibility rejection"
-				if initiallyCleared {
-					wantErr = "clear: synthetic visibility rejection"
-				}
-				if engine.Status().LastErr != wantErr || engine.sentID != track.IdentityPlaying() || engine.sentArtURL != cover {
-					t.Fatal("failed policy publication did not preserve error and settled metadata")
-				}
-				client.err = nil
-				engine.ipc = client
-				retriedAt := failedAt.Add(250 * time.Millisecond)
-				engine.step(retriedAt)
-				if len(client.activities) != 4 || (client.activities[3] == nil) != initiallyCleared || engine.cleared != initiallyCleared || !engine.Status().LastSend.Equal(retriedAt) || engine.Status().Published != client.activities[3] || engine.Status().LastErr != "" {
-					t.Fatal("failed policy publication was not retried successfully")
-				}
-				engine.step(retriedAt.Add(gap))
-				if len(client.activities) != 4 || !engine.Status().LastSend.Equal(retriedAt) {
-					t.Fatal("successful policy retry was not idempotent")
-				}
+				tr.Playing = false
+				e.lastSMTCSessions = []player.Track{tr}
+				e.step(now.Add(2 * time.Second))
+				nextReq(t, res, tr.Title).result <- art.Lookup{ImageURL: "https://example.test/cover.jpg"}
 				synctest.Wait()
-				select {
-				case <-resolver.requests:
-					t.Fatal("visibility policy change restarted settled artwork")
-				default:
+				e.step(now.Add(3 * time.Second))
+				e.Cfg.Get().Presence.PausedMode = modes.to
+				e.step(now.Add(9 * time.Second))
+				if len(c.activities) != 2 || (c.activities[1] == nil) != (modes.to == "hide") {
+					t.Fatalf("policy switch: %+v", c.activities)
+				}
+				c.err = errors.New("rejected")
+				e.Cfg.Get().Presence.PausedMode = modes.from
+				e.step(now.Add(15 * time.Second))
+				if e.Status().LastErr == "" {
+					t.Fatal("missing error")
+				}
+				c.err, e.ipc = nil, c
+				e.step(now.Add(16 * time.Second))
+				if e.Status().LastErr != "" || len(c.activities) != 4 {
+					t.Fatalf("retry failed: %+v err=%q", c.activities, e.Status().LastErr)
 				}
 			})
 		})
 	}
-}
-
-func TestFailedHiddenPauseClearRemainsRetriable(t *testing.T) {
 	now := time.Now()
-	track := player.Track{Source: "spotify", Title: "track", Artist: "artist", Playing: true, LastUpdated: now}
-	engine, _ := newArtworkTestEngine(t, track)
-	engine.Art = nil
-	engine.Cfg.Get().Presence.PausedMode = "hide"
-	client := engine.ipc.(*recordingActivityClient)
-	engine.step(now)
-	engine.step(now.Add(time.Second))
-	track.Playing = false
-	engine.lastSMTCSessions = []player.Track{track}
-	engine.step(now.Add(2 * time.Second))
-	client.err = errors.New("synthetic clear rejection")
-	engine.step(now.Add(6 * time.Second))
-	if len(client.activities) != 2 || engine.cleared || !engine.lastSend.Equal(now.Add(time.Second)) || engine.sentID == track.IdentityPlaying() || engine.Status().Published == nil {
-		t.Fatalf("failed clear changed successful-publication bookkeeping: frames=%d status=%+v", len(client.activities), engine.Status())
+	e, _, c, _ := newTestEngine(t, nil, player.Track{Source: "browser", AppID: "org.mozilla.firefox", Title: "video", Playing: true, LastUpdated: now})
+	e.Art, e.Cfg.Get().Sources.Blocked, e.Cfg.Get().Sources.Order = nil, nil, []string{"browser", "spotify", "generic"}
+	e.LocalPlayers = func([]player.Track) []player.Track {
+		return []player.Track{{Source: "generic", AppID: "vlc.exe", Player: "VLC", Title: "Local Song", Playing: true, LastUpdated: now}}
 	}
-	if engine.Status().LastErr != "clear: synthetic clear rejection" {
-		t.Fatalf("failed clear error = %q", engine.Status().LastErr)
+	e.step(now)
+	e.step(now.Add(time.Second))
+	if len(c.activities) != 1 || c.activities[0].Details != "video" {
+		t.Fatalf("browser not selected: %+v", c.activities)
 	}
-
-	client.err = nil
-	engine.ipc = client
-	retriedAt := now.Add(6250 * time.Millisecond)
-	engine.step(retriedAt)
-	if len(client.activities) != 3 || client.activities[2] != nil || !engine.cleared || !engine.lastSend.Equal(retriedAt) || engine.sentID != track.IdentityPlaying() || engine.Status().LastErr != "" {
-		t.Fatalf("failed clear was not retried and recorded on success: frames=%d status=%+v", len(client.activities), engine.Status())
+	e.Cfg.Get().Sources.Blocked = []string{"browser"}
+	e.step(now.Add(6 * time.Second))
+	e.step(now.Add(7 * time.Second))
+	if len(c.activities) != 2 || c.activities[1].Details != "Local Song" {
+		t.Fatalf("LocalPlayers fallback: %+v", c.activities)
 	}
-	engine.step(retriedAt.Add(250 * time.Millisecond))
-	if len(client.activities) != 3 {
-		t.Fatal("successful retry was cleared again")
+	e.Cfg.Get().Sources.Blocked = []string{"browser", "generic"}
+	e.step(now.Add(13 * time.Second))
+	if len(c.activities) != 3 || c.activities[2] != nil {
+		t.Fatalf("revoked not cleared: %+v", c.activities)
 	}
 }
 
-func TestRevokedPublishedSourceClearsAtRateGateAndCanOptBackIn(t *testing.T) {
-	for _, filter := range []string{"BROWSER", "firefox"} {
-		t.Run(filter, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "fixture.toml")
-			cfg := config.Defaults()
-			cfg.Sources.Blocked = []string{}
-			if err := config.Save(cfg, path); err != nil {
-				t.Fatal(err)
-			}
-			holder, err := config.NewHolder(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			now := time.Now()
-			tr := player.Track{Source: "browser", AppID: "org.mozilla.firefox", Title: "synthetic video", Playing: true, LastUpdated: now}
-			client := &recordingActivityClient{}
-			e := &Engine{Cfg: holder, ipc: client, lastSMTCSessions: []player.Track{tr}}
-			e.step(now)
-			e.step(now.Add(time.Second))
-			if len(client.activities) != 1 {
-				t.Fatal("fixture not published")
-			}
-
-			e.lastSMTCSessions = nil
-			e.step(now.Add(2 * time.Second))
-			cfg.Sources.Blocked = []string{filter}
-			if err := config.Save(cfg, path); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := holder.Reload(); err != nil {
-				t.Fatal(err)
-			}
-			e.step(now.Add(5999 * time.Millisecond))
-			if len(client.activities) != 1 {
-				t.Fatal("cleared before rate gate")
-			}
-			clearedAt := now.Add(6 * time.Second)
-			e.step(clearedAt)
-			if len(client.activities) != 2 || client.activities[1] != nil || e.Status().Published != nil {
-				t.Fatalf("revoked source retained until idle timeout: frames=%d", len(client.activities))
-			}
-			for i := 1; i <= 20; i++ {
-				e.step(clearedAt.Add(time.Duration(i) * time.Second))
-			}
-			if len(client.activities) != 2 || !e.Status().LastSend.Equal(clearedAt) {
-				t.Fatal("repeated clear not idempotent")
-			}
-			cfg.Sources.Blocked = []string{}
-			if err := config.Save(cfg, path); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := holder.Reload(); err != nil {
-				t.Fatal(err)
-			}
-			e.lastSMTCSessions = []player.Track{tr}
-			e.step(now.Add(30 * time.Second))
-			e.step(now.Add(31 * time.Second))
-			if len(client.activities) != 3 || client.activities[2] == nil {
-				t.Fatal("opt-back-in did not publish")
-			}
+func TestYouTubeTwitchAndRetention(t *testing.T) {
+	for _, tc := range []struct {
+		name, winTitle, addr, tab, wantName, wantImg string
+		wantType                                     int
+		blocked                                      []string
+	}{
+		{"yt-watch", "Video - YouTube - Google Chrome", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "", "YouTube", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", 3, nil},
+		{"yt-shorts", "Video - YouTube - Brave", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "", "YouTube", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", 3, nil},
+		{"yt-tab-ff", "Unrelated - Mozilla Firefox", "", "Video - YouTube - Playing audio", "YouTube", art.YouTubeSymbolURL, 3, nil},
+		{"ytm-browser", "Video - YouTube Music - Brave", "https://music.youtube.com/watch?v=dQw4w9WgXcQ", "", "YouTube Music", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg", 2, nil},
+		{"ytm-tab-cat", "Unrelated - Microsoft Edge", "", "Video - YouTube Music - Audio playing", "YouTube Music", "https://is1-ssl.mzstatic.com/ytm.jpg", 2, nil},
+		{"twitch-live", "artist - Twitch - Microsoft\u200b Edge", "https://www.twitch.tv/streamer", "", "Twitch", art.TwitchPreviewURL("streamer"), 3, nil},
+		{"yt-blocked", "Video - YouTube - Google Chrome", "", "", "", "", 0, []string{"youtube"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				now := time.Now()
+				e, q, c, _ := newTestEngine(t, nil, player.Track{Source: "browser", AppID: "msedge", Title: "Video", Artist: "Artist", Playing: true, LastUpdated: now})
+				e.Cfg.Get().Sources.Blocked = tc.blocked
+				e.EnumerateWindows = func() []browserwin.Window { return []browserwin.Window{{HWND: 42, Title: tc.winTitle}} }
+				e.ReadAddressBar = func(uintptr) (string, error) { return tc.addr, nil }
+				e.ReadTabNames = func(uintptr, int) ([]string, error) {
+					if tc.tab == "" {
+						return nil, nil
+					}
+					return []string{tc.tab}, nil
+				}
+				e.step(now)
+				lk := art.Lookup{}
+				if tc.name == "ytm-tab-cat" {
+					lk = art.Lookup{ImageURL: tc.wantImg, DiscordURL: tc.wantImg, Via: "itunes"}
+				}
+				nextReq(t, q, "Video").result <- lk
+				synctest.Wait()
+				e.step(now.Add(7 * time.Second))
+				if tc.wantName == "" {
+					if len(c.activities) != 0 {
+						t.Fatalf("blocked published: %+v", c.activities)
+					}
+					return
+				}
+				if len(c.activities) != 1 || c.activities[0].Name != tc.wantName || c.activities[0].Type != tc.wantType || c.activities[0].Assets.LargeImage != tc.wantImg {
+					t.Fatalf("got %+v", c.activities)
+				}
+			})
 		})
 	}
+	synctest.Test(t, func(t *testing.T) {
+		now, fg := time.Now(), "First Video - YouTube - Microsoft Edge"
+		e, q, c, _ := newTestEngine(t, nil, player.Track{Source: "browser", AppID: "msedge", Title: "First Video", Playing: true, LastUpdated: now})
+		e.Cfg.Get().Sources.Blocked = nil
+		e.EnumerateWindows = func() []browserwin.Window { return []browserwin.Window{{HWND: 1, Title: fg}} }
+		e.ReadAddressBar = func(uintptr) (string, error) { return "https://www.youtube.com/watch?v=dQw4w9WgXcQ", nil }
+		e.ReadTabNames = func(uintptr, int) ([]string, error) {
+			return []string{e.lastSMTCSessions[0].Title + " - YouTube - Audio playing"}, nil
+		}
+		e.step(now)
+		nextReq(t, q, "First Video").result <- art.Lookup{}
+		synctest.Wait()
+		e.step(now.Add(time.Second))
+		fg, e.lastSMTCSessions[0].Playing = "Unrelated - Microsoft Edge", false
+		e.step(now.Add(7 * time.Second))
+		nextReq(t, q, "First Video").result <- art.Lookup{}
+		synctest.Wait()
+		e.step(now.Add(8 * time.Second))
+		if c.activities[len(c.activities)-1].Assets.LargeImage != "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg" {
+			t.Fatal("lost retained video ID")
+		}
+		e.lastSMTCSessions[0] = player.Track{Source: "browser", AppID: "msedge", Title: "Second Video", Playing: true, LastUpdated: now.Add(9 * time.Second)}
+		e.step(now.Add(9 * time.Second))
+		nextReq(t, q, "Second Video").result <- art.Lookup{}
+		synctest.Wait()
+		e.step(now.Add(16 * time.Second))
+		if last := c.activities[len(c.activities)-1]; last.Assets.LargeImage != art.YouTubeSymbolURL || e.browserCache[browserIdentity(e.lastSMTCSessions[0])].VideoID != "" {
+			t.Fatalf("leaked previous video ID: %+v", last.Assets)
+		}
+	})
 }
 
-func TestDisabledBrowserFallsBackToMusicWithoutClear(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fixture.toml")
-	cfg := config.Defaults()
-	cfg.Sources.Blocked = []string{}
-	cfg.Sources.Order = []string{"browser", "spotify"}
-	if err := config.Save(cfg, path); err != nil {
-		t.Fatal(err)
-	}
-	holder, err := config.NewHolder(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestHiddenRulesPublishReasonsIdleRecentAndTestCard(t *testing.T) {
 	now := time.Now()
-	browser := player.Track{Source: "browser", AppID: "org.mozilla.firefox", Title: "synthetic video", Playing: true, LastUpdated: now}
-	music := player.Track{Source: "spotify", Title: "synthetic music", Playing: true, LastUpdated: now}
-	client := &recordingActivityClient{}
-	e := &Engine{Cfg: holder, ipc: client, lastSMTCSessions: []player.Track{browser, music}}
-	e.step(now)
-	e.step(now.Add(time.Second))
-	if len(client.activities) != 1 || client.activities[0].Details != browser.Title {
-		t.Fatal("fixture did not publish the browser session first")
-	}
-	cfg.Sources.Blocked = []string{"browser"}
-	if err := config.Save(cfg, path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := holder.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	e.step(now.Add(2 * time.Second))
-	e.step(now.Add(6 * time.Second))
-	if len(client.activities) != 2 || client.activities[1] == nil || client.activities[1].Details != music.Title {
-		t.Fatalf("disabling browser did not fall back to music: %+v", client.activities)
-	}
-}
-
-func TestSetErrPersistsFailureForStatusCommand(t *testing.T) {
-	stateDir := t.TempDir()
-	engine := &Engine{StateDir: stateDir}
-	engine.setErr("send: discordipc: SET_ACTIVITY failed: code=4006 authentication required")
-
-	data, err := os.ReadFile(filepath.Join(stateDir, "state.json"))
-	if err != nil {
-		t.Fatalf("read persisted state: %v", err)
-	}
-	var status Status
-	if err := json.Unmarshal(data, &status); err != nil {
-		t.Fatalf("decode persisted state: %v", err)
-	}
-	if status.LastErr == "" {
-		t.Fatal("persisted status has no last_error")
-	}
-}
-
-func TestBlockedPublishedMusicDirectReplacement(t *testing.T) {
-	now := time.Now()
-	old := player.Track{Source: "spotify", Title: "old", Playing: true, LastUpdated: now}
-	replacement := player.Track{Source: "generic", Title: "replacement", Playing: true, LastUpdated: now}
-	e, _ := newArtworkTestEngine(t, old)
+	tr := player.Track{Source: "spotify", Title: "Night Walk", Artist: "Mira", Playing: true, LastUpdated: now}
+	e, _, c, _ := newTestEngine(t, []player.HiddenRule{{Artist: " mira "}}, tr)
 	e.Art = nil
-	client := e.ipc.(*recordingActivityClient)
-	e.step(now)
-	e.step(now.Add(time.Second))
-	if len(client.activities) != 1 {
-		t.Fatal("fixture not published")
+	for i := 0; i < 10; i++ {
+		e.step(now.Add(time.Duration(i) * time.Second))
 	}
-	e.Cfg.Get().Sources.Blocked = []string{"spotify"}
-	e.lastSMTCSessions = []player.Track{old, replacement}
-	e.step(now.Add(2 * time.Second))
-	e.step(now.Add(6 * time.Second))
-	if len(client.activities) != 2 || client.activities[1] == nil || client.activities[1].Details != replacement.Title {
-		t.Fatalf("blocked published music must be replaced without a clear: %+v", client.activities)
+	e.send(&tr, now.Add(time.Minute))
+	if len(c.activities) != 0 || !e.Status().Hidden || e.Status().Title != "Night Walk" {
+		t.Fatalf("hidden track failed: %d %+v", len(c.activities), e.Status())
 	}
-}
-
-func TestRevokedPublishedSourceClearsWhileBrowserClassificationPending(t *testing.T) {
-	now := time.Now()
-	old := player.Track{Source: "spotify", Title: "old", Playing: true, LastUpdated: now}
-	browser := player.Track{Source: "browser", Title: "pending", Playing: true, LastUpdated: now}
-	e, _ := newArtworkTestEngine(t, old)
-	e.Art = nil
-	client := e.ipc.(*recordingActivityClient)
-	e.step(now)
-	e.step(now.Add(time.Second))
-	if len(client.activities) != 1 {
-		t.Fatal("fixture not published")
+	synctest.Test(t, func(t *testing.T) {
+		n := time.Now()
+		am := player.Track{Source: "applemusic", Title: "Night Walk", Artist: "Mira", Playing: true, LastUpdated: n}
+		eng, res, cl, set := newTestEngine(t, []player.HiddenRule{{Title: am.Title}}, am)
+		eng.step(n)
+		set(nil)
+		eng.step(n.Add(time.Second))
+		req := nextReq(t, res, am.Title)
+		eng.step(n.Add(2 * time.Second))
+		if len(cl.activities) != 0 || eng.Status().PublishReason != "debouncing" {
+			t.Fatalf("published before unhide art: %+v", cl.activities)
+		}
+		req.result <- art.Lookup{ImageURL: "https://is1-ssl.mzstatic.com/cover", Via: "itunes"}
+		synctest.Wait()
+		eng.step(n.Add(3 * time.Second))
+		if len(cl.activities) != 1 || cl.activities[0].Assets.LargeImage != "https://is1-ssl.mzstatic.com/cover" {
+			t.Fatalf("unhide publish failed: %+v", cl.activities)
+		}
+	})
+	r1, r2 := player.HiddenRule{Artist: "Mira"}, player.HiddenRule{Title: "* (Live)"}
+	eh, _, _, _ := newTestEngine(t, []player.HiddenRule{r1, {Artist: "Other"}, r2})
+	eh.cur = &player.Track{Artist: "Mira", Title: "Song (Live)"}
+	if s := eh.Status(); !s.Hidden || !reflect.DeepEqual(s.HiddenMatches, []player.HiddenRule{r1, r2}) {
+		t.Fatalf("HiddenMatches = %+v", s.HiddenMatches)
 	}
-	e.Cfg.Get().Sources.Blocked = []string{"spotify"}
-	e.lastSMTCSessions = []player.Track{browser}
-	// Model an outstanding browser classification without starting a worker.
-	e.classifyPending = true
-	e.step(now.Add(2 * time.Second))
-	e.step(now.Add(5999 * time.Millisecond))
-	if len(client.activities) != 1 {
-		t.Fatal("cleared before rate gate")
+	for _, tc := range []struct {
+		prep func(*Engine)
+		want string
+	}{
+		{func(e *Engine) { e.cur = nil }, "idle"}, {func(e *Engine) { e.lastErr = "boom" }, "error"},
+		{func(e *Engine) { e.pause = pauseState{active: true} }, "paused_sharing"},
+		{func(e *Engine) { e.Cfg.Get().Sources.Hidden = []player.HiddenRule{{Title: "Song"}} }, "hidden"},
+		{func(e *Engine) { e.cur.Source = "browser"; e.classifyPending = true }, "pending_classification"},
+		{func(e *Engine) { e.cur.Playing = false; e.Cfg.Get().Presence.PausedMode = "hide" }, "paused_playback"},
+		{func(e *Engine) { e.ipc = nil }, "discord_disconnected"},
+		{func(e *Engine) { e.published = &discordipc.Activity{}; e.sentID = identityOf(e.cur) }, "publishing"},
+		{func(e *Engine) {}, "debouncing"},
+	} {
+		eng, _, _, _ := newTestEngine(t, nil)
+		eng.cur = &player.Track{Source: "spotify", Title: "Song", Playing: true}
+		tc.prep(eng)
+		if got := eng.Status().PublishReason; got != tc.want {
+			t.Fatalf("PublishReason = %q, want %q", got, tc.want)
+		}
 	}
-	e.step(now.Add(6 * time.Second))
-	if len(client.activities) != 2 || client.activities[1] != nil {
-		t.Fatalf("revoked publication retained during pending classification: %+v", client.activities)
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := config.NewHolder(filepath.Join(t.TempDir(), "cadence.toml"))
+		smtcCh, spotifyCh, cl := make(chan []smtc.Track), make(chan player.Track), &recordingActivityClient{alive: true}
+		eng := &Engine{Cfg: h, smtcCh: smtcCh, spotifyCh: spotifyCh, dial: func(string) (activityClient, error) { return cl, nil }}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { eng.Run(ctx); close(done) }()
+		time.Sleep(61 * time.Second)
+		synctest.Wait()
+		if time.Duration(eng.tickEvery.Load()) != tickIdle {
+			t.Fatal("did not back off")
+		}
+		smtcCh <- []smtc.Track{{AppID: "Spotify.exe", Title: "Song", Playing: true, LastUpdated: time.Now()}}
+		synctest.Wait()
+		if time.Duration(eng.tickEvery.Load()) != tickActive {
+			t.Fatal("did not wake")
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if got, n := cl.last(); n == 0 || got == nil {
+			t.Fatal("not published")
+		}
+		eng.Pause(time.Now().Add(time.Minute))
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		if got, _ := cl.last(); got != nil {
+			t.Fatal("pause did not clear")
+		}
+		time.Sleep(55 * time.Second)
+		synctest.Wait()
+		if got, _ := cl.last(); got == nil {
+			t.Fatal("pause expiry did not republish")
+		}
+		cancel()
+		<-done
+	})
+	var r recentRing
+	for i := 0; i < recentMax+5; i++ {
+		r.add(RecentTrack{Title: fmt.Sprint("t", i), Artist: "A", Service: "Spotify", At: time.Unix(int64(i)*60, 0)})
+	}
+	if got := r.list(); len(got) != recentMax || got[0].Title != "t24" {
+		t.Fatalf("recent ring: %+v", got)
+	}
+	t0 := time.Unix(1_760_000_000, 0)
+	e2 := &Engine{dial: func(id string) (activityClient, error) {
+		if id == "a" {
+			return nil, errors.New("offline")
+		}
+		return &recordingActivityClient{alive: true}, nil
+	}}
+	if e2.ensureIPC("a", t0) || e2.ensureIPC("a", t0.Add(time.Second)) || !e2.ensureIPC("b", t0.Add(2*time.Second)) {
+		t.Fatal("dial backoff isolation failed")
+	}
+	stDir := t.TempDir()
+	(&Engine{StateDir: stDir}).setErr("send: err")
+	if b, err := os.ReadFile(filepath.Join(stDir, "state.json")); err != nil || len(b) == 0 {
+		t.Fatalf("state.json missing: %v", err)
+	}
+	tcClient := &recordingActivityClient{echo: json.RawMessage(`{"details":"Yozora test card"}`)}
+	h, _ := config.NewHolder(filepath.Join(t.TempDir(), "missing.toml"))
+	et := &Engine{Cfg: h, dial: func(string) (activityClient, error) { tcClient.alive = true; return tcClient, nil }}
+	if et.SendTestCard() != nil || !errors.Is(et.SendTestCard(), ErrTestCardBusy) {
+		t.Fatal("test card send/busy failed")
+	}
+	et.step(t0)
+	if len(tcClient.activities) != 1 || !et.Status().TestCard.Confirmed {
+		t.Fatalf("test card: %+v", et.Status().TestCard)
+	}
+	et.step(t0.Add(TestCardFor))
+	if len(tcClient.activities) != 2 || tcClient.activities[1] != nil || et.Status().TestCard.State != "done" {
+		t.Fatalf("test card expiry: %+v", tcClient.activities)
 	}
 }

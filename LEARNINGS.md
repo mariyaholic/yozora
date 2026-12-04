@@ -22,4 +22,20 @@ Rationale: Inverting the nesting to `for ... { t.Run(name, func(t *testing.T) { 
 Predicted vs observed: Predicted a single outer `synctest.Test` bubble could host table subtests; observed immediate runtime panic in `internal/spotifyapi/poll_test.go` until each subtest created its own bubble.
 Provenance: `internal/spotifyapi/poll_test.go`, `scripts/check-state-linux-shadow.sh` on branch `feat/polish-update-hidden-qol`.
 
+## SIM-003 — YouTube cross-track retention leak, SMTC OnceValues error caching, and EnumWindows lparam GC safety (2026-12-03)
 
+Area: state-machines
+Problem cluster: Browser YouTube playback leaked the previous video's ID/thumbnail onto subsequent tracks, transient WinRT COM initialization errors permanently poisoned SMTC thumbnail lookups, and `localplayer` passed a Go pointer as `lparam` to `EnumWindows`.
+Root cause: `presence.Engine.resolveArtAsync` retained `e.browserPrior` without verifying `previousID == browserIdentity(t)`, `smtc.go` used `sync.OnceValues` which caches transient errors forever, and `localplayer` converted a Go slice pointer to `uintptr` across a Win32 callback boundary.
+Rationale: Guarding `browserPrior` with `previousID == browserIdentity(t)`, replacing `sync.OnceValues` with success-only `factoryCache`, and storing `EnumWindows` results in a mutex-guarded package slice eliminates all three failure modes.
+Predicted vs observed: Predicted `sync.OnceValues` and `lparam` pointer passing were safe; observed permanent thumbnail failure after a single transient COM error and cross-track thumbnail leaks in `Engine`.
+Provenance: `internal/presence/engine.go`, `internal/smtc/smtc.go`, `internal/localplayer/localplayer_windows.go`, `feat/yozora-release-dev`.
+
+## SIM-004 — Windows CI test hang in `discordipc` and failures in `browserwin` and `tray` (2026-12-04)
+
+Area: state-machines
+Problem cluster: Native Windows CI (`verify` run `47274116614`) timed out after 600s in `internal/discordipc` (`TestIPCTimeoutDeadlinesAndNamedPipe`), failed in `internal/browserwin` (`TestBrowserMatchingAndParsing`), and failed in `internal/tray` (`TestTrayPumpMenuLabelsCommandsAndDevToggle`); PowerShell then continued into `go test -tags yozoradev ./...` after the first `go test` failed.
+Root cause: Consolidating tests merged `blockingTransport` and `deadlineTransport` into one `testTransport` whose `SetWriteDeadline` returned `nil`, causing `runTimed` to call blocking `Write` synchronously without a timer goroutine; `browserwin.StripBrowserDecoration` ran `profileSuffix` unconditionally across all titles instead of only Microsoft Edge suffixes, stripping `" - Audio playing"` / `" - Playing audio"` tab markers and `" - trailer"` on Chrome titles; `ParseYouTubeWatchID` returned the non-empty invalid `youtu.be` path segment alongside `false`; `tray_test.go` dropped `Sources` when overwriting `c.state`; and PowerShell workflow steps lacked `$PSNativeCommandUseErrorActionPreference = $true`.
+Rationale: Returning an unsupported error from `testTransport.SetWriteDeadline` when `blocking` is true exercises the goroutine timer fallback cleanly, gating `profileSuffix` on `strings.HasPrefix(sfx, " - Microsoft Edge")` preserves Chrome titles and tab audio suffixes, returning `"", false` for invalid `youtu.be` IDs satisfies the parser contract, keeping `Sources` on `c.state` restores the toggle test precondition, and enabling `$PSNativeCommandUseErrorActionPreference = $true` makes Windows workflow steps stop on the first failing Go command.
+Predicted vs observed: Predicted that `GOOS=windows go test -c` compilation plus Linux shadow tests covered the consolidated Windows-only test files; observed three runtime failures and a 600s deadlock on the Windows Actions runner where `//go:build windows` tests actually execute.
+Provenance: `internal/discordipc/ipc_test.go`, `internal/browserwin/match.go`, `internal/tray/tray_test.go`, `.github/workflows/verify.yml`, `.github/workflows/release.yml`, GitHub Actions run `47274116614`.
