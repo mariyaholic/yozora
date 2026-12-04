@@ -6,12 +6,25 @@ d=$(mktemp -d /tmp/yozora-linux-shadow.XXXXXX)
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/internal"
 cp "$repo/go.mod" "$repo/go.sum" "$d/"
-for p in art browserwin config discordipc player presence server smtc template spotifyapi update version; do cp -r "$repo/internal/$p" "$d/internal/"; done
-# Authenticode is Windows-only. Retain sig_other.go's !windows constraint and
-# use that shipped substitute; never compile the WinTrust implementation here.
+cp -r "$repo/assets" "$d/assets"
+for p in art browserwin config devagents discordipc localplayer player presence server smtc template spotifyapi update version; do cp -r "$repo/internal/$p" "$d/internal/"; done
 rm -f "$d/internal/update/sig_windows.go" "$d/internal/update/sig_windows_test.go"
-find "$d/internal" -name '*.go' -exec sed -i '1{/^\/\/go:build windows$/d;}' {} +
-# Preserve diagnostics/report logic while replacing only its Windows version probe.
+rm -f "$d/internal/localplayer/localplayer_windows.go"
+cat > "$d/internal/localplayer/stub.go" <<'GO'
+package localplayer
+import "uika-resonance/internal/player"
+func Enumerate([]player.Track) []player.Track { return nil }
+GO
+rm -f "$d/internal/devagents/procs_windows.go"
+if [ ! -f "$d/internal/devagents/procs_other.go" ]; then
+  cat > "$d/internal/devagents/procs_other.go" <<'GO'
+//go:build yozoradev
+package devagents
+func listRunningProcesses() []string { return nil }
+GO
+fi
+sed -i 's~//go:build !windows && yozoradev~//go:build yozoradev~' "$d/internal/devagents/procs_other.go"
+find "$d/internal" -name '*.go' -exec sed -i -E '1,3{s~^//go:build windows$~~;s~^//go:build windows && !yozoradev$~//go:build !yozoradev~;s~^//go:build windows && yozoradev$~//go:build yozoradev~;}' {} +
 python3 - "$d/internal/server/diagnostics.go" <<'PY'
 import sys
 p = sys.argv[1]
@@ -29,9 +42,9 @@ func Enumerate() []Window { return nil }
 func ReadAddressBar(uintptr) (string,error) { return "",errors.New("stub") }
 func ReadTabNames(uintptr,int) ([]string,error) { return nil,errors.New("stub") }
 GO
-# The player table is portable, so it is tested as shipped; only the WinRT session reader is stubbed.
 rm -rf "$d/internal/smtc"; mkdir "$d/internal/smtc"
 cp "$repo/internal/smtc/players.go" "$repo/internal/smtc/players_test.go" "$d/internal/smtc/"
+sed -i -E '1,3{s~^//go:build windows$~~;}' "$d/internal/smtc/players.go" "$d/internal/smtc/players_test.go"
 cat > "$d/internal/smtc/stub.go" <<'GO'
 package smtc
 import "time"
@@ -45,8 +58,6 @@ func Get(string)(string,error){return "",errors.New("stub")}
 func Set(string,string)error{return nil}
 func Delete(string)error{return nil}
 GO
-# The server uses these functions for Windows registry autostart integration.
-# HTTP routing and validation are tested, but registry operations are not.
 mkdir "$d/internal/sysutil"
 cat > "$d/internal/sysutil/stub.go" <<'GO'
 package sysutil
@@ -64,6 +75,8 @@ s=s[:a]+'func dialPipe(path string) (Transport, error) { return nil, errors.New(
 open(p,'w').write(s)
 PY
 cd "$d"
-go test ./internal/presence ./internal/spotifyapi ./internal/player ./internal/config ./internal/art ./internal/template ./internal/smtc ./internal/server ./internal/update -count=10 -timeout=3m
+go test ./internal/presence ./internal/spotifyapi ./internal/player ./internal/localplayer ./internal/config ./internal/art ./internal/template ./internal/smtc ./internal/server ./internal/update -count=10 -timeout=3m
+go test -tags yozoradev ./internal/devagents ./internal/presence ./internal/server -count=10 -timeout=3m
 go test -race ./internal/presence ./internal/spotifyapi -count=100 -timeout=3m
+go test -race -tags yozoradev ./internal/devagents ./internal/presence ./internal/server -count=10 -timeout=3m
 go test -race ./internal/config ./internal/server ./internal/update -count=10 -timeout=3m

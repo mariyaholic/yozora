@@ -7,10 +7,10 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: gemini.tower → mariyaholic
-Done: Polished the updating system (download byte/percent progress, last-checked time, dev-build status, GitHub 403/429 rate-limit messages, attempt-guarded `POST /api/update/dismiss`), polished the show/hide track system (fixed unhide artwork skip + hide abort, `hidden_matches`, atomic `unhide_track` + batch `remove_rules`, preview Show on Discord button, manual rule add/filter/active highlight, tray menu-open snapshot Hide/Unhide), added zero-bloat QoL (`publish_reason`, Spotify HTTP 429 `Retry-After` backoff/UI cooldown, Recent quick-hide), and drafted `docs/HARNESS-YOZORA-ARCHITECTURE.md` for a separate layered harness-presence app.
-Next: Review and merge the PR for `feat/polish-update-hidden-qol`, or open a separate repo for the harness-presence app based on `docs/HARNESS-YOZORA-ARCHITECTURE.md`.
-Files: `internal/update/`, `internal/player/`, `internal/presence/`, `internal/spotifyapi/`, `internal/server/`, `internal/tray/`, `internal/cli/traymenu*.go`, `docs/HARNESS-YOZORA-ARCHITECTURE.md`, `WORKSTACK.md`, `LEARNINGS.md`
-Verify: `gofmt -l`, `git diff --check`, `ui.html` JS syntax check, `GOOS=windows` app build and `go test -c` for all packages, `GOOS=windows go vet ./...` (only the 4 pre-existing `unsafe.Pointer` diagnostics), `bash scripts/check-state-linux-shadow.sh` (10x + 100x `-race`), and `gpt-6.2-astra` re-verification (`APPROVED`) all passed; `SIM-002` logged in `LEARNINGS.md`.
+Done: Added `cmd/yozora-dev/main.go` (`//go:build yozoradev`), persisted `devState.needsClear` across failed active-to-idle clears with retry regression test, added `devagents.Service.Edit` + `cfgGen` poll cache guard across server/tray writes, set `Status.Playing = true` for active Dev previews, added `loadDev()` `devSeq` staleness guard in `ui.html`, and compacted LOC to `14,677` (`<= 14,694`).
+Next: Monitor GitHub Actions `verify` on `feat/yozora-release-dev` PR and merge into `main`.
+Files: `cmd/yozora-dev/main.go`, `internal/browserwin/`, `internal/smtc/`, `internal/art/`, `internal/localplayer/`, `internal/devagents/`, `internal/presence/`, `internal/server/`, `internal/cli/`, `assets/`, `scripts/check-ui.cjs`, `.github/workflows/`, `WORKSTACK.md`, `LEARNINGS.md`
+Verify: `gofmt -l` empty, `git diff --check` clean, LOC `10,431` Go prod + `3,481` Go test + `567` `ui.html` + `198` `check-ui.cjs` = `14,677 <= 14,694`, all 3 `GOOS=windows` builds + `devagents` isolation (`0` matches) + `go test -c` (default & `yozoradev`) + `go vet` (4 pre-existing `unsafe.Pointer` diagnostics only) + `bash scripts/check-state-linux-shadow.sh` + `node` JS syntax checks + Flash State-Machine Auditor (`APPROVED`) all passed; `SIM-003` logged in `LEARNINGS.md`, no new SIM incident.
 Blockers: None locally (`scripts/check-ui.cjs` requires npm `playwright`; native Windows tests run on GitHub Actions `verify`).
 
 

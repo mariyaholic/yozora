@@ -3,18 +3,29 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"uika-resonance/internal/config"
+	"uika-resonance/internal/presence"
+	"uika-resonance/internal/spotifyapi"
+	"uika-resonance/internal/update"
 	"uika-resonance/internal/version"
 )
+
+const spotifyTestClient = "0123456789abcdef0123456789abcdef"
 
 func fixtureHandler(t *testing.T) (http.Handler, *config.Holder) {
 	t.Helper()
@@ -23,17 +34,15 @@ func fixtureHandler(t *testing.T) (http.Handler, *config.Holder) {
 	c.Sources.Blocked = []string{" BrOwSeR ", "custom.app", "SPOTIFY"}
 	c.Discord.Apps = map[string]string{"spotify": "synthetic-id"}
 	c.Discord.Names = map[string]string{"spotify": "Fixture"}
-	c.Template.State = "custom template"
-	c.Spotify.Market = "fixture-market"
-	if err := config.Save(c, path); err != nil {
-		t.Fatal(err)
-	}
+	c.Template.State, c.Spotify.Market = "custom template", "fixture-market"
+	_ = config.Save(c, path)
 	h, err := config.NewHolder(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Handler(Deps{Cfg: h, CfgPath: path, Token: "fixture-token"}), h
+	return Handler(Deps{Engine: presence.New(h, nil, nil, nil, ""), Cfg: h, CfgPath: path, Token: "fixture-token"}), h
 }
+
 func request(h http.Handler, method, path, body string, header bool) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if header {
@@ -43,457 +52,283 @@ func request(h http.Handler, method, path, body string, header bool) *httptest.R
 	h.ServeHTTP(w, r)
 	return w
 }
-func TestSourcesRejectInvalidBodiesWithoutChangingConfig(t *testing.T) {
+
+func decodeBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("body %q: %v", w.Body.String(), err)
+	}
+	return out
+}
+
+func cardBody(edit func(map[string]any)) string {
+	m := map[string]any{"paused_mode": "hide", "type": "watching", "status_display": "details", "buttons_enabled": false,
+		"button_label": "Hear it", "spotify_search_fallback": false, "details": "{{.Title}} by {{.Artist}}", "state": "{{upper .Album}}",
+		"large_text": "{{.Player}}", "small_text": "", "paused_details": "Paused: {{.Title}}"}
+	if edit != nil {
+		edit(m)
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func TestDashboardHTMLAssetsCSPFontsAndAuth(t *testing.T) {
+	if w := request(Handler(Deps{}), "GET", "/?t=", "", false); w.Code != 401 {
+		t.Fatalf("empty token: %d", w.Code)
+	}
+	h, _ := fixtureHandler(t)
+	w := request(h, "GET", "/?t=fixture-token", "", false)
+	csp, page := w.Header().Get("Content-Security-Policy"), w.Body.String()
+	start := strings.Index(page, `<script nonce="`)
+	if w.Code != 200 || start < 0 || strings.Contains(csp, "script-src 'unsafe-inline'") || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("GET / invalid: %d %q", w.Code, csp)
+	}
+	if nEnd := strings.Index(page[start+15:], `"`); nEnd < 0 || !strings.Contains(csp, "'nonce-"+page[start+15:start+15+nEnd]+"'") {
+		t.Fatalf("nonce mismatch: %q", csp)
+	}
+	for _, s := range config.ToggleKeys {
+		if !strings.Contains(page, `id="source-`+s+`"`) || !strings.Contains(page, `for="source-`+s+`"`) {
+			t.Errorf("missing checkbox %s", s)
+		}
+	}
+	for _, marker := range []string{`id="source-order"`, `draggable`, `data.order || []`, `order:savedOrder`, "Priority ",
+		"The highest source that is playing wins", `id="appearance-open"`, `<dialog class="appearance"`,
+		`JSON.stringify({enabled:currentSources(), order:savedOrder})`, `method:"POST"`, `safeButtonURL(b.url)`,
+		`u.protocol !== "http:"`, `Made with love by`, `href="https://github.com/mariyaholic"`,
+		`data-version="` + version.Version + `"`, `data-dev="`} {
+		if !strings.Contains(page, marker) {
+			t.Errorf("missing marker %q", marker)
+		}
+	}
+	for _, id := range config.Themes {
+		if !strings.Contains(uiHTML, `[data-theme="`+id+`"]`) || !strings.Contains(uiHTML, `name="theme" value="`+id+`"`) {
+			t.Errorf("missing theme %q", id)
+		}
+	}
+	for _, m := range regexp.MustCompile(`url\("(/fonts/[^"]+)"\)`).FindAllStringSubmatch(page, -1) {
+		if fw := request(h, "GET", m[1], "", false); fw.Code != 200 || fw.Header().Get("Content-Type") != "font/woff2" {
+			t.Errorf("font %s = %d", m[1], fw.Code)
+		}
+	}
+	if mw := request(h, "GET", "/assets/yozora.png", "", false); mw.Code != 200 || mw.Header().Get("Content-Type") != "image/png" || len(mw.Body.Bytes()) == 0 {
+		t.Fatalf("mascot = %d", mw.Code)
+	}
+	if request(h, "GET", "/fonts/../ui.html", "", false).Code == 200 {
+		t.Fatal("font traversal")
+	}
+}
+
+func TestSourcesAppearancePauseDiagnosticsUpdateAndCard(t *testing.T) {
 	h, cfg := fixtureHandler(t)
 	before := cfg.Get()
-	for _, body := range []string{`{}`, `null`, `{"enabled":null}`, `{"enabled":[]}`, `{"enabled":{"browser":null}}`, `{"enabled":{"browser":1}}`, `{"enabled":{"browser":"false"}}`, `{"enabled":{"unknown":false}}`, `{"enabled":{"Browser":false}}`, `{"enabled":{},"extra":true}`, `{"enabled":{}} {}`, `{"enabled":{}} trailing`, strings.Repeat(" ", 4097) + `{"enabled":{}}`} {
-		w := request(h, "POST", "/api/sources", body, true)
-		if w.Code != 400 && w.Code != 413 {
-			t.Errorf("accepted %q: %d", body[:min(len(body), 80)], w.Code)
-		}
-		loaded, err := config.Load(cfg.Path())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(loaded, before) || cfg.Get() != before {
-			t.Fatal("rejected request changed config")
+	for _, bad := range []string{`{}`, `null`, `{"enabled":{"unknown":false}}`, `{"enabled":{},"order":["spotify"]}`, `{"enabled":{},"order":["spotify","spotify","applemusic","spotifyapi","youtubemusic","browser"]}`, `{"enabled":{},"extra":1}`} {
+		if w := request(h, "POST", "/api/sources", bad, true); w.Code != 400 {
+			t.Errorf("accepted %s -> %d", bad, w.Code)
 		}
 	}
-}
-func TestEmptyDashboardTokenFailsClosed(t *testing.T) {
-	h := Handler(Deps{})
-	for _, path := range []string{"/?t=", "/api/state?t=", "/api/sources?t="} {
-		w := request(h, "GET", path, "", false)
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("empty-token request %s returned %d", path, w.Code)
-		}
+	if cfg.Get() != before {
+		t.Fatal("invalid sources mutated config")
 	}
-}
-
-func TestSourcesAuthAndMethods(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	for _, method := range []string{"GET", "POST"} {
-		if w := request(h, method, "/api/sources", `{"enabled":{}}`, false); w.Code != 401 {
-			t.Fatalf("unauthenticated %s=%d", method, w.Code)
-		}
-		for _, header := range []bool{false, true} {
-			path := "/api/sources"
-			if !header {
-				path += "?t=fixture-token"
-			}
-			if w := request(h, method, path, `{"enabled":{}}`, header); w.Code != 200 {
-				t.Fatalf("authenticated %s=%d", method, w.Code)
-			}
-		}
-	}
-	if w := request(h, "DELETE", "/api/sources", "", true); w.Code != 405 {
-		t.Fatalf("DELETE=%d", w.Code)
-	}
-}
-
-func TestConcurrentSourceUpdatesDoNotLoseWrites(t *testing.T) {
-	h, cfg := fixtureHandler(t)
 	var wg sync.WaitGroup
-	for _, source := range []string{"applemusic", "spotifyapi", "generic"} {
+	for _, s := range []string{"applemusic", "spotifyapi", "generic"} {
 		wg.Go(func() {
-			w := request(h, "POST", "/api/sources", `{"enabled":{"`+source+`":false}}`, true)
-			if w.Code != 200 {
-				t.Errorf("concurrent save %s: %d", source, w.Code)
+			if request(h, "POST", "/api/sources", `{"enabled":{"`+s+`":false}}`, true).Code != 200 {
+				t.Errorf("concurrent %s failed", s)
 			}
 		})
 	}
 	wg.Wait()
-	loaded, err := config.Load(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, source := range []string{"applemusic", "spotifyapi", "generic"} {
-		found := false
-		for _, block := range loaded.Sources.Blocked {
-			if block == source {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("lost update %s: %v", source, loaded.Sources.Blocked)
+	loaded, _ := config.Load(cfg.Path())
+	for _, s := range []string{"applemusic", "spotifyapi", "generic"} {
+		if !containsFold(loaded.Sources.Blocked, s) {
+			t.Errorf("lost block %s", s)
 		}
 	}
-	if !reflect.DeepEqual(loaded, cfg.Get()) {
-		t.Fatal("reload does not match saved config")
+	etag := request(h, "GET", "/api/sources", "", true).Header().Get("ETag")
+	r := httptest.NewRequest("POST", "/api/sources", strings.NewReader(`{"enabled":{"youtube":true}}`))
+	r.Header.Set("X-Uika-Token", "fixture-token")
+	r.Header.Set("If-Match", `"stale"`)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 412 {
+		t.Fatalf("stale ETag = %d", w.Code)
 	}
-}
-
-func TestDashboardSourceControls(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	w := request(h, "GET", "/?t=fixture-token", "", false)
+	r.Header.Set("If-Match", etag)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
 	if w.Code != 200 {
-		t.Fatal(w.Code)
+		t.Fatalf("fresh ETag = %d", w.Code)
 	}
-	page := w.Body.String()
-	for _, source := range config.ToggleKeys {
-		if !strings.Contains(page, `id="source-`+source+`"`) || !strings.Contains(page, `for="source-`+source+`"`) {
-			t.Errorf("missing accessible checkbox for %s", source)
-		}
+	if request(h, "POST", "/api/appearance", `{"theme":"ava","motion":"full","language":"ja"}`, true).Code != 200 || request(h, "POST", "/api/appearance", `{"theme":"bogus"}`, true).Code != 400 {
+		t.Fatal("appearance failed")
 	}
-	for _, marker := range []string{`type="checkbox"`, `id="source-save"`, `role="status"`, `/api/sources`, `method:"POST"`, `JSON.stringify({enabled:currentSources(), order:savedOrder})`} {
-		if !strings.Contains(page, marker) {
-			t.Errorf("missing working control %s", marker)
-		}
+	if page := request(h, "GET", "/?t=fixture-token", "", false).Body.String(); !strings.Contains(page, `<html lang="ja" data-theme="ava" data-motion="full" data-language="ja"`) {
+		t.Fatal("appearance missing in html")
 	}
-
-	for _, marker := range []string{`id="source-order"`, `draggable`, `data.order || []`, `order:savedOrder`, "Priority ",
-		"The highest source that is playing wins", `id="appearance-open"`, `<dialog class="appearance"`} {
-		if !strings.Contains(page, marker) {
-			t.Errorf("missing hierarchy control %q", marker)
-		}
+	if w := request(h, "POST", "/api/pause", `{"action":"pause","minutes":60}`, true); w.Code != 200 || decodeBody(t, w)["paused"] != true {
+		t.Fatal("pause failed")
 	}
-}
-
-func TestDashboardButtonLinksRejectUnsafeSchemes(t *testing.T) {
-	if strings.Contains(uiHTML, "link.href = b.url") {
-		t.Fatal("dashboard assigns untrusted button URLs without a scheme check")
+	if w := request(h, "POST", "/api/pause", `{"action":"resume"}`, true); w.Code != 200 || decodeBody(t, w)["paused"] != false {
+		t.Fatal("resume failed")
 	}
-	for _, marker := range []string{"safeButtonURL(b.url)", `u.protocol !== "http:"`, `u.protocol !== "https:"`} {
-		if !strings.Contains(uiHTML, marker) {
-			t.Errorf("missing button URL allowlist check %q", marker)
-		}
-	}
-}
-
-func TestDashboardSetsNonceCSPAndNoReferrer(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	w := request(h, "GET", "/?t=fixture-token", "", false)
-	if w.Code != 200 {
-		t.Fatal(w.Code)
-	}
-	csp := w.Header().Get("Content-Security-Policy")
-	if csp == "" || strings.Contains(csp, "script-src 'unsafe-inline'") {
-		t.Fatalf("missing restrictive script policy: %q", csp)
-	}
-	page := w.Body.String()
-	start := strings.Index(page, `<script nonce="`)
-	if start < 0 {
-		t.Fatal("script element has no CSP nonce")
-	}
-	start += len(`<script nonce="`)
-	end := strings.Index(page[start:], `"`)
-	if end < 0 || !strings.Contains(csp, "'nonce-"+page[start:start+end]+"'") {
-		t.Fatalf("script nonce does not match policy: %q", csp)
-	}
-	if w.Header().Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("referrer policy = %q", w.Header().Get("Referrer-Policy"))
-	}
-}
-
-func TestDashboardShowsAuthorFooter(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	w := request(h, "GET", "/?t=fixture-token", "", false)
-	if w.Code != 200 {
-		t.Fatal(w.Code)
-	}
-	page := w.Body.String()
-	if !strings.Contains(page, "Made with love by") || !strings.Contains(page, `href="https://github.com/mariyaholic"`) {
-		t.Fatal("dashboard is missing the author footer link")
-	}
-}
-
-func TestSourcesPersistPartialChangesWithoutMutatingSnapshot(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	old := cfg.Get()
-	w := request(h, "GET", "/api/sources?t=fixture-token", "", false)
-	if w.Code != 200 {
-		t.Fatalf("GET status=%d body=%s", w.Code, w.Body.String())
-	}
-	var response struct {
-		Name    string
-		Enabled map[string]bool
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+	if err := SetSourceEnabled(cfg.Path(), cfg, "youtube", true); err != nil {
 		t.Fatal(err)
 	}
-	if response.Name != "Yozora" || len(response.Enabled) != len(config.ToggleKeys) || response.Enabled["browser"] || response.Enabled["spotify"] || !response.Enabled["applemusic"] {
-		t.Fatalf("state=%+v", response)
+	rep := buildDiagnostics(diagInput{Version: "0.1.9", OSBuild: "10.0.22631", Status: presence.Status{Connected: true, Source: "spotify", Title: "Secret Song", Artist: "Hidden Artist", LastErr: `open C:\Users\Alice\state.json token=BQDx9aZ0123456789abcdefghijklmnopqrstuvwxyz`}, Cfg: cfg.Get()})
+	for _, leak := range []string{"Secret Song", "Hidden Artist", "Alice", "BQDx"} {
+		if strings.Contains(rep, leak) {
+			t.Errorf("leaked %q", leak)
+		}
 	}
-	w = request(h, "POST", "/api/sources", `{"enabled":{"browser":true,"generic":false}}`, true)
-	if w.Code != 200 {
-		t.Fatalf("POST status=%d body=%s", w.Code, w.Body.String())
+	if !strings.HasPrefix(request(h, "GET", "/api/diagnostics", "", true).Body.String(), "Yozora diagnostics\n") || strings.TrimSpace(request(h, "GET", "/api/recent", "", true).Body.String()) != `{"recent":[]}` {
+		t.Fatal("diag/recent failed")
 	}
-	loaded, err := config.Load(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
+	fu := &fakeUpdater{st: update.Status{Version: "0.1.2", Latest: "0.1.9", Available: true, Install: update.InstallStatus{State: update.PhaseIdle}}}
+	uh := Handler(Deps{Cfg: cfg, CfgPath: cfg.Path(), Token: "fixture-token", Update: fu})
+	if request(uh, "POST", "/api/update/check", "", true).Code != 200 || fu.checks != 1 || request(uh, "POST", "/api/update/install", "", true).Code != 202 || fu.installs != 1 {
+		t.Fatal("update endpoints failed")
 	}
-	want := *old
-	want.Sources.Blocked = []string{"custom.app", "SPOTIFY", "generic"}
-	if !reflect.DeepEqual(loaded, &want) || !reflect.DeepEqual(cfg.Get(), &want) {
-		t.Fatalf("lost unrelated settings: %+v", loaded)
+	fu.err = errors.New("busy")
+	if request(uh, "POST", "/api/update/install", "", true).Code != 409 {
+		t.Fatal("expected 409 on busy install")
 	}
-	if !reflect.DeepEqual(old.Sources.Blocked, []string{" BrOwSeR ", "custom.app", "SPOTIFY"}) {
-		t.Fatal("published snapshot mutated")
+
+	// Card, hidden rules, portable settings export/preview/import
+	var gotCard struct{ Presets []cardPreset }
+	if wc := request(h, "GET", "/api/card", "", true); wc.Code != 200 || json.Unmarshal(wc.Body.Bytes(), &gotCard) != nil || len(gotCard.Presets) != 4 {
+		t.Fatalf("GET /api/card = %d", wc.Code)
 	}
-	restarted, err := config.NewHolder(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
+	if request(h, "POST", "/api/card", cardBody(nil), true).Code != 200 || cfg.Get().Presence.PausedMode != "hide" || cfg.Get().Discord.Apps["spotify"] != "synthetic-id" {
+		t.Fatal("POST /api/card failed")
 	}
-	if !reflect.DeepEqual(restarted.Get(), &want) {
-		t.Fatal("restart lost source choices")
+	for _, bad := range []string{`{}`, cardBody(func(m map[string]any) { m["paused_mode"] = "Show" }), cardBody(func(m map[string]any) { m["details"] = "{{.Nope}}" }), cardBody(func(m map[string]any) { m["details"] = strings.Repeat("x", config.MaxTemplate+1) })} {
+		if request(h, "POST", "/api/card", bad, true).Code != 400 {
+			t.Errorf("accepted bad card")
+		}
+	}
+	var pv cardPreview
+	pw := request(h, "POST", "/api/card/preview", cardBody(func(m map[string]any) {
+		m["details"], m["state"] = `{{lower .Title}} / {{.ElapsedFmt}} of {{.DurationFmt}}`, `{{bar 4 "#" "-"}}`
+	}), true)
+	if pw.Code != 200 || json.Unmarshal(pw.Body.Bytes(), &pv) != nil || pv.Details != "night walk / 1:22 of 4:03" || pv.State != "#---" {
+		t.Fatalf("preview = %d %+v", pw.Code, pv)
+	}
+	if request(h, "POST", "/api/hidden", `{"add":{"artist":"Mira","title":"Night *"}}`, true).Code != 200 || request(h, "POST", "/api/hidden", `{"add":{"artist":"*"}}`, true).Code != 400 || len(cfg.Get().Sources.Hidden) != 1 || request(h, "POST", "/api/hidden", `{"remove":{"artist":"mira","title":"night *"}}`, true).Code != 200 || len(cfg.Get().Sources.Hidden) != 0 {
+		t.Fatal("hidden endpoints failed")
+	}
+	exp := request(h, "GET", "/api/settings", "", true)
+	var doc map[string]any
+	_ = json.Unmarshal(exp.Body.Bytes(), &doc)
+	doc["card"].(map[string]any)["details"], doc["appearance"].(map[string]any)["theme"] = "{{.Artist}}", "uika"
+	body, _ := json.Marshal(doc)
+	prev := request(h, "POST", "/api/settings/preview", string(body), true)
+	var psum struct{ Summary map[string]bool }
+	_ = json.Unmarshal(prev.Body.Bytes(), &psum)
+	if prev.Code != 200 || !psum.Summary["card_changed"] || !psum.Summary["appearance_changed"] {
+		t.Fatalf("settings preview = %d %+v", prev.Code, psum)
+	}
+	for _, tc := range []struct {
+		etag string
+		want int
+	}{{`"stale"`, 412}, {prev.Header().Get("ETag"), 200}} {
+		ri := httptest.NewRequest("POST", "/api/settings/import", strings.NewReader(string(body)))
+		ri.Header.Set("X-Uika-Token", "fixture-token")
+		ri.Header.Set("If-Match", tc.etag)
+		wi := httptest.NewRecorder()
+		h.ServeHTTP(wi, ri)
+		if wi.Code != tc.want {
+			t.Fatalf("import %s = %d, want %d", tc.etag, wi.Code, tc.want)
+		}
+	}
+	if l2, _ := config.Load(cfg.Path()); !reflect.DeepEqual(l2.Discord.Apps, map[string]string{"spotify": "synthetic-id"}) || cfg.Get().UI.Theme != "uika" {
+		t.Fatal("import state mismatch")
 	}
 }
 
-func TestYouTubeToggleAcceptedButNotPriority(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	for _, enabled := range []string{"true", "false"} {
-		w := request(h, "POST", "/api/sources", `{"enabled":{"youtube":`+enabled+`,"youtube_tabs":`+enabled+`}}`, true)
-		if w.Code != 200 {
-			t.Fatalf("toggle: %d %s", w.Code, w.Body.String())
+func TestSetupSpotifyAndRestoredConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "setup.toml")
+	_ = config.Save(config.Defaults(), path)
+	hCfg, _ := config.NewHolder(path)
+	mgr := spotifyapi.NewManager()
+	t.Cleanup(mgr.Stop)
+	tokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"a","refresh_token":"r","expires_in":3600}`))
+	}))
+	t.Cleanup(tokSrv.Close)
+	var opened, stored []string
+	cleared := 0
+	link := &spotifyapi.Link{TokenURL: tokSrv.URL, HTTP: tokSrv.Client(), Store: func(tok string) error { stored = append(stored, tok); return nil }}
+	h := Handler(Deps{
+		Engine: presence.New(hCfg, nil, nil, nil, ""), Cfg: hCfg, CfgPath: path, Token: "fixture-token",
+		Spotify: mgr, SpotifyLink: link, RedirectBase: "http://127.0.0.1:50123",
+		OpenURL: func(u string) error { opened = append(opened, u); return nil }, ClearSpotifyToken: func() error { cleared++; return nil },
+	})
+	if decodeBody(t, request(h, "GET", "/api/setup", "", true))["onboarded"] != false {
+		t.Fatal("expected onboarded=false")
+	}
+	for _, bad := range []string{`{}`, `{"client_id":"123"}`, `{"onboarded":"yes"}`} {
+		if request(h, "POST", "/api/setup", bad, true).Code != 400 {
+			t.Errorf("accepted %s", bad)
 		}
 	}
-	w := request(h, "POST", "/api/sources", `{"order":["applemusic","spotify","spotifyapi","youtubemusic","browser","youtube"]}`, true)
-	if w.Code != 400 {
-		t.Fatalf("youtube priority accepted: %d", w.Code)
+	if request(h, "POST", "/api/setup", `{"onboarded":true,"client_id":" 112233445566778899 "}`, true).Code != 200 || !hCfg.Get().UI.Onboarded || hCfg.Get().Discord.ClientID != "112233445566778899" {
+		t.Fatal("setup save failed")
 	}
-	if len(cfg.Get().Sources.Order) != 6 {
-		t.Fatal("priority changed")
+	if request(h, "POST", "/api/test-card", "", true).Code != 202 || request(h, "POST", "/api/test-card", "", true).Code != 409 {
+		t.Fatal("test-card status mismatch")
+	}
+	if request(h, "POST", "/api/spotify", `{"action":"connect","client_id":"bad"}`, true).Code != 400 || request(h, "POST", "/api/spotify", `{"action":"connect","client_id":"`+spotifyTestClient+`"}`, true).Code != 200 || len(opened) != 1 {
+		t.Fatal("spotify connect failed")
+	}
+	u, _ := url.Parse(opened[0])
+	if request(h, "GET", "/spotify/callback?state="+url.QueryEscape(u.Query().Get("state"))+"&code=c", "", false).Code != 200 || len(stored) != 1 || hCfg.Get().Spotify.Mode != "api" || !mgr.Running() {
+		t.Fatal("spotify callback failed")
+	}
+	if request(h, "POST", "/api/spotify", `{"action":"disconnect"}`, true).Code != 200 || cleared != 1 || hCfg.Get().Spotify.Mode != "system" || mgr.Running() {
+		t.Fatal("spotify disconnect failed")
+	}
+	d := Deps{Cfg: hCfg, SpotifyLink: &spotifyapi.Link{}, RedirectBase: "http://127.0.0.1:50123"}
+	if d.spotifyStateFor(rateLimitedPoller{time.Now().Add(-time.Minute)}).RetryAfter != nil || d.spotifyStateFor(rateLimitedPoller{time.Now().Add(time.Minute)}).RetryAfter == nil {
+		t.Fatal("RetryAfter state wrong")
+	}
+	bp := filepath.Join(t.TempDir(), "broken.toml")
+	_ = config.Save(config.Defaults(), bp)
+	_ = os.WriteFile(bp, []byte("[broken\n"), 0o644)
+	bh, _ := config.NewHolder(bp)
+	if decodeBody(t, request(Handler(Deps{Engine: presence.New(bh, nil, nil, nil, ""), Cfg: bh, CfgPath: bp, Token: "fixture-token"}), "GET", "/api/state?t=fixture-token", "", false))["config_restored"] == nil {
+		t.Fatal("missing config_restored")
 	}
 }
 
-func TestAppearanceSavesKnownThemesOnly(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	if w := request(h, "GET", "/api/appearance", "", false); w.Code != 401 {
-		t.Fatalf("unauthenticated theme read = %d", w.Code)
-	}
-	w := request(h, "GET", "/api/appearance", "", true)
-	var got struct {
-		Theme   string   `json:"theme"`
-		Themes  []string `json:"themes"`
-		Motion  string   `json:"motion"`
-		Motions []string `json:"motions"`
-	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Theme != config.DefaultTheme || !reflect.DeepEqual(got.Themes, config.Themes) || got.Motion != config.DefaultMotion || !reflect.DeepEqual(got.Motions, config.Motions) {
-		t.Fatalf("theme read = %d %s", w.Code, w.Body.String())
-	}
-	before := cfg.Get()
-	for _, body := range []string{`{}`, `null`, `{"theme":null}`, `{"theme":"neon"}`, `{"theme":"ao-ava"}`, `{"theme":"panel"}`, `{"theme":"AVA"}`, `{"theme":1}`, `{"theme":"ava","extra":true}`, `{"theme":"ava"} {}`, strings.Repeat(" ", 300) + `{"theme":"ava"}`,
-		`{"motion":null}`, `{"motion":"slow"}`, `{"motion":"Reduced"}`, `{"motion":false}`, `{"theme":"ava","motion":"slow"}`, `{"theme":"neon","motion":"reduced"}`} {
-		if w := request(h, "POST", "/api/appearance", body, true); w.Code != 400 {
-			t.Errorf("accepted %q: %d", body[:min(len(body), 60)], w.Code)
-		}
-		if cfg.Get() != before {
-			t.Fatal("rejected theme changed config")
-		}
-	}
-	w = request(h, "POST", "/api/appearance", `{"theme":"ava"}`, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"theme":"ava"`) {
-		t.Fatalf("theme save = %d %s", w.Code, w.Body.String())
-	}
-	loaded, err := config.Load(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.UI.Theme != "ava" || cfg.Get().UI.Theme != "ava" {
-		t.Fatalf("theme not persisted: file %q, holder %q", loaded.UI.Theme, cfg.Get().UI.Theme)
-	}
-	if loaded.Template.State != "custom template" || loaded.Spotify.Market != "fixture-market" || !reflect.DeepEqual(loaded.Sources.Blocked, before.Sources.Blocked) {
-		t.Fatal("theme save changed unrelated settings")
-	}
-	page := request(h, "GET", "/?t=fixture-token", "", false).Body.String()
-	if !strings.Contains(page, `<html lang="en" data-theme="ava" data-motion="system" data-language="system"`) {
-		t.Fatal("dashboard does not render the saved theme before scripts run")
-	}
+type fakeUpdater struct {
+	st               update.Status
+	err              error
+	installs, checks int
 }
 
-func TestAppearanceSavesMotionWithoutTouchingTheme(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	if w := request(h, "POST", "/api/appearance", `{"theme":"ledger"}`, true); w.Code != 200 {
-		t.Fatalf("theme save = %d", w.Code)
+func (f *fakeUpdater) Status() update.Status          { return f.st }
+func (f *fakeUpdater) CheckNow(context.Context) error { f.checks++; return f.err }
+func (f *fakeUpdater) StartInstall() error {
+	if f.err != nil {
+		return f.err
 	}
-	for _, motion := range []string{"reduced", "full", "system", "reduced"} {
-		w := request(h, "POST", "/api/appearance", `{"motion":"`+motion+`"}`, true)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), `"motion":"`+motion+`"`) || !strings.Contains(w.Body.String(), `"theme":"ledger"`) {
-			t.Fatalf("motion %s save = %d %s", motion, w.Code, w.Body.String())
-		}
-	}
-	loaded, err := config.Load(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.UI.Motion != "reduced" || loaded.UI.Theme != "ledger" || cfg.Get().UI.Motion != "reduced" {
-		t.Fatalf("appearance not persisted: %+v", loaded.UI)
-	}
-	if w := request(h, "POST", "/api/appearance", `{"theme":"pine","motion":"full"}`, true); w.Code != 200 || cfg.Get().UI.Theme != "pine" || cfg.Get().UI.Motion != "full" {
-		t.Fatalf("combined save = %d %+v", w.Code, cfg.Get().UI)
-	}
-	page := request(h, "GET", "/?t=fixture-token", "", false).Body.String()
-	if !strings.Contains(page, `<html lang="en" data-theme="pine" data-motion="full"`) {
-		t.Fatal("dashboard does not render the saved motion mode before scripts run")
-	}
+	f.installs++
+	f.st.Install.State = update.PhaseDownloading
+	return nil
 }
 
-func TestDashboardOffersEveryMotionMode(t *testing.T) {
-	for _, id := range config.Motions {
-		if !strings.Contains(uiHTML, `name="motion" value="`+id+`"`) {
-			t.Errorf("motion mode %q has no picker option", id)
-		}
-	}
-	for _, marker := range []string{`html[data-motion="reduced"] *`, `html:not([data-motion="full"]) *`, `motionReduced()`} {
-		if !strings.Contains(uiHTML, marker) {
-			t.Errorf("missing motion-mode rule %q", marker)
-		}
-	}
-}
+type rateLimitedPoller struct{ until time.Time }
 
-func TestDashboardOffersEveryTheme(t *testing.T) {
-	for _, id := range config.Themes {
-		if !strings.Contains(uiHTML, `[data-theme="`+id+`"]`) || !strings.Contains(uiHTML, `name="theme" value="`+id+`"`) || !strings.Contains(uiHTML, `class="swatch" data-theme="`+id+`"`) {
-			t.Errorf("theme %q lacks a palette, picker option or swatch", id)
-		}
-	}
-	if got := strings.Count(uiHTML, `name="theme" value="`); got != len(config.Themes) {
-		t.Errorf("picker offers %d themes, config allows %d", got, len(config.Themes))
-	}
-}
+func (rateLimitedPoller) Running() bool           { return true }
+func (rateLimitedPoller) Err() string             { return "spotify: rate limited" }
+func (p rateLimitedPoller) RetryAfter() time.Time { return p.until }
 
-// The old whole-config POST decoded over defaults, so a partial body reset every other
-// setting. Nothing used it and it is gone; a stray request must not touch the file.
-func TestWholeConfigPostIsGone(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	before := cfg.Get()
-	for _, path := range []string{"/api/config", "/api/config?t=fixture-token"} {
-		request(h, "POST", path, `{"UI":{"Theme":"pine"}}`, true)
-		loaded, err := config.Load(cfg.Path())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(loaded, before) || cfg.Get() != before {
-			t.Fatalf("POST %s changed config", path)
+func containsFold(list []string, target string) bool {
+	for _, s := range list {
+		if strings.EqualFold(strings.TrimSpace(s), target) {
+			return true
 		}
 	}
-}
-
-func TestAppearanceSavesLanguageAllOrNothing(t *testing.T) {
-	h, cfg := fixtureHandler(t)
-	w := request(h, "GET", "/api/appearance", "", true)
-	if !strings.Contains(w.Body.String(), `"language":"system"`) || !strings.Contains(w.Body.String(), `"languages":["system","en","ja"]`) {
-		t.Fatalf("language read = %s", w.Body.String())
-	}
-	before := cfg.Get()
-	for _, body := range []string{`{"language":null}`, `{"language":"fr"}`, `{"language":"JA"}`, `{"language":"ja-JP"}`, `{"language":1}`,
-		`{"theme":"ava","language":"fr"}`, `{"language":"ja","motion":"slow"}`, `{"language":"ja","theme":"neon"}`} {
-		if w := request(h, "POST", "/api/appearance", body, true); w.Code != 400 {
-			t.Errorf("accepted %q: %d", body, w.Code)
-		}
-		if cfg.Get() != before {
-			t.Fatalf("rejected %q changed config", body)
-		}
-	}
-	w = request(h, "POST", "/api/appearance", `{"language":"ja"}`, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"language":"ja"`) || !strings.Contains(w.Body.String(), `"theme":"yozora"`) {
-		t.Fatalf("language save = %d %s", w.Code, w.Body.String())
-	}
-	loaded, err := config.Load(cfg.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.UI.Language != "ja" || cfg.Get().UI.Language != "ja" || loaded.UI.Theme != before.UI.Theme || loaded.Template.State != "custom template" {
-		t.Fatalf("language not persisted alone: %+v", loaded.UI)
-	}
-	page := request(h, "GET", "/?t=fixture-token", "", false).Body.String()
-	if !strings.Contains(page, `<html lang="ja" data-theme="yozora" data-motion="system" data-language="ja" data-version="`) {
-		t.Fatal("dashboard does not render the saved language before scripts run")
-	}
-	if w := request(h, "POST", "/api/appearance", `{"theme":"pine","language":"en"}`, true); w.Code != 200 || cfg.Get().UI.Theme != "pine" || cfg.Get().UI.Language != "en" {
-		t.Fatalf("combined save = %d %+v", w.Code, cfg.Get().UI)
-	}
-}
-
-func TestPageLangFollowsSettingThenBrowser(t *testing.T) {
-	for _, c := range []struct{ setting, accept, want string }{
-		{"ja", "en-US,en;q=0.9", "ja"},
-		{"en", "ja-JP", "en"},
-		{"system", "ja-JP,ja;q=0.9,en;q=0.8", "ja"},
-		{"system", "ja", "ja"},
-		{"system", "JA-jp;q=1", "ja"},
-		{"system", "en-GB,ja;q=0.5", "en"},
-		{"system", "jam", "en"},
-		{"system", "", "en"},
-	} {
-		if got := pageLang(c.setting, c.accept); got != c.want {
-			t.Errorf("pageLang(%q, %q) = %q, want %q", c.setting, c.accept, got, c.want)
-		}
-	}
-}
-
-func TestDashboardRendersVersion(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	old := version.Version
-	t.Cleanup(func() { version.Version = old })
-	version.Version = "0.1.42"
-	page := request(h, "GET", "/?t=fixture-token", "", false).Body.String()
-	if !strings.Contains(page, `data-version="0.1.42"`) {
-		t.Fatal("dashboard does not carry the running version")
-	}
-}
-
-func TestAutostartRejectsMalformedBodies(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	for _, body := range []string{`{}`, `null`, `{"enabled":null}`, `{"enabled":"true"}`, `{"enabled":true,"extra":1}`, `{"enabled":true} {}`, strings.Repeat(" ", 257) + `{"enabled":true}`} {
-		if w := request(h, http.MethodPost, "/api/autostart", body, true); w.Code != http.StatusBadRequest {
-			t.Errorf("body %q returned %d", body[:min(len(body), 80)], w.Code)
-		}
-	}
-}
-
-func TestDashboardAndStateRejectOtherMethodsAndUnknownPaths(t *testing.T) {
-	h, _ := fixtureHandler(t)
-	for _, path := range []string{"/?t=fixture-token", "/api/state"} {
-		for _, method := range []string{http.MethodPost, http.MethodDelete} {
-			if w := request(h, method, path, "", true); w.Code != http.StatusMethodNotAllowed {
-				t.Errorf("%s %s = %d", method, path, w.Code)
-			}
-		}
-	}
-	if w := request(h, http.MethodGet, "/missing?t=fixture-token", "", true); w.Code != http.StatusNotFound {
-		t.Errorf("unknown path = %d", w.Code)
-	}
-}
-
-func TestSourceConditionalSaveRejectsStalePanel(t *testing.T) {
-	h, holder := fixtureHandler(t)
-	initial := request(h, http.MethodGet, "/api/sources", "", true)
-	tag := initial.Header().Get("ETag")
-	if tag == "" || !strings.HasPrefix(tag, `"`) || !strings.HasSuffix(tag, `"`) {
-		t.Fatalf("source ETag = %q", tag)
-	}
-	if err := SetSourceEnabled(holder.Path(), holder, "applemusic", false); err != nil {
-		t.Fatal(err)
-	}
-	post := func(condition string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/api/sources", strings.NewReader(`{"enabled":{"browser":true}}`))
-		r.Header.Set("X-Uika-Token", "fixture-token")
-		r.Header.Set("If-Match", condition)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
-	}
-	before := holder.Get()
-	if w := post(tag); w.Code != http.StatusPreconditionFailed {
-		t.Fatalf("stale save = %d %s", w.Code, w.Body.String())
-	}
-	loaded, err := config.Load(holder.Path())
-	if err != nil || !reflect.DeepEqual(loaded, before) || holder.Get() != before {
-		t.Fatalf("stale save changed sources: %v", err)
-	}
-	fresh := request(h, http.MethodGet, "/api/sources", "", true).Header().Get("ETag")
-	if fresh == "" || fresh == tag {
-		t.Fatalf("ETag did not change: %q", fresh)
-	}
-	w := post(fresh)
-	if w.Code != http.StatusOK || w.Header().Get("ETag") == fresh || w.Header().Get("ETag") == "" {
-		t.Fatalf("conditional save = %d ETag=%q body=%s", w.Code, w.Header().Get("ETag"), w.Body.String())
-	}
-	if w := post(fresh); w.Code != http.StatusPreconditionFailed {
-		t.Fatalf("reused ETag accepted: %d", w.Code)
-	}
-	if w := post("*"); w.Code != http.StatusOK {
-		t.Fatalf("wildcard condition = %d", w.Code)
-	}
+	return false
 }

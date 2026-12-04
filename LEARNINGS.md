@@ -22,4 +22,13 @@ Rationale: Inverting the nesting to `for ... { t.Run(name, func(t *testing.T) { 
 Predicted vs observed: Predicted a single outer `synctest.Test` bubble could host table subtests; observed immediate runtime panic in `internal/spotifyapi/poll_test.go` until each subtest created its own bubble.
 Provenance: `internal/spotifyapi/poll_test.go`, `scripts/check-state-linux-shadow.sh` on branch `feat/polish-update-hidden-qol`.
 
+## SIM-003 — YouTube cross-track retention leak, SMTC OnceValues error caching, and EnumWindows lparam GC safety (2026-12-03)
+
+Area: state-machines
+Problem cluster: Browser YouTube playback leaked the previous video's ID/thumbnail onto subsequent tracks, transient WinRT COM initialization errors permanently poisoned SMTC thumbnail lookups, and `localplayer` passed a Go pointer as `lparam` to `EnumWindows`.
+Root cause: `presence.Engine.resolveArtAsync` retained `e.browserPrior` without verifying `previousID == browserIdentity(t)`, `smtc.go` used `sync.OnceValues` which caches transient errors forever, and `localplayer` converted a Go slice pointer to `uintptr` across a Win32 callback boundary.
+Rationale: Guarding `browserPrior` with `previousID == browserIdentity(t)`, replacing `sync.OnceValues` with success-only `factoryCache`, and storing `EnumWindows` results in a mutex-guarded package slice eliminates all three failure modes.
+Predicted vs observed: Predicted `sync.OnceValues` and `lparam` pointer passing were safe; observed permanent thumbnail failure after a single transient COM error and cross-track thumbnail leaks in `Engine`.
+Provenance: `internal/presence/engine.go`, `internal/smtc/smtc.go`, `internal/localplayer/localplayer_windows.go`, `feat/yozora-release-dev`.
+
 
