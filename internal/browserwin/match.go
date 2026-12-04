@@ -57,6 +57,9 @@ func StripBrowserDecoration(title string) string {
 	for _, sfx := range browserSuffixes {
 		if rest, ok := strings.CutSuffix(title, sfx); ok {
 			title = rest
+			if strings.HasPrefix(sfx, " - Microsoft Edge") {
+				title = profileSuffix.ReplaceAllString(title, "${1}")
+			}
 			break
 		}
 		if i := strings.LastIndex(title, sfx+" - "); i > 0 {
@@ -64,7 +67,7 @@ func StripBrowserDecoration(title string) string {
 			break
 		}
 	}
-	title = morePages.ReplaceAllString(profileSuffix.ReplaceAllString(title, "${1}"), "")
+	title = morePages.ReplaceAllString(title, "")
 	return strings.TrimSpace(notificationPrefix.ReplaceAllString(title, ""))
 }
 
@@ -179,8 +182,9 @@ func ParseYouTubeWatchID(raw string) (string, bool) {
 	}
 	switch strings.ToLower(u.Host) {
 	case "youtu.be":
-		seg := strings.Trim(u.Path, "/")
-		return seg, watchID.MatchString(seg)
+		if seg := strings.Trim(u.Path, "/"); watchID.MatchString(seg) {
+			return seg, true
+		}
 	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com":
 		if u.Path == "/watch" {
 			q, err := url.ParseQuery(u.RawQuery)

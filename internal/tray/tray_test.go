@@ -131,7 +131,7 @@ func TestTrayPumpMenuLabelsCommandsAndDevToggle(t *testing.T) {
 	c := &fakeController{state: State{Title: "Night Walk", Artist: "Mira", CanHide: true, Sources: map[string]bool{"youtube": true}}}
 	pm := New(c)
 	pm.menuRows("en")
-	c.state = State{Title: "Next", Artist: "Other", CanHide: true}
+	c.state = State{Title: "Next", Artist: "Other", CanHide: true, Sources: map[string]bool{"youtube": true}}
 	for _, id := range []uintptr{cmdHideTrack, cmdPauseHour, cmdPauseOpen, cmdResume, cmdSourceBase, cmdDevProjects, cmdQuit} {
 		if !pm.dispatchMenuSelection(id) {
 			t.Fatalf("unhandled %d", id)

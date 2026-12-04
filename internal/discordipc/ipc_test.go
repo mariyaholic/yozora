@@ -131,6 +131,9 @@ func (t *testTransport) Close() error {
 }
 func (t *testTransport) SetReadDeadline(time.Time) error { return nil }
 func (t *testTransport) SetWriteDeadline(time.Time) error {
+	if t.blocking {
+		return errors.New("unsupported")
+	}
 	t.mu.Lock()
 	t.writeDeadline = true
 	t.mu.Unlock()

@@ -23,6 +23,7 @@ jobs:
           go-version-file: go.mod
       - name: Test native Windows packages
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           go test ./... -count=1
           go test -tags yozoradev ./... -count=1
       - name: Verify Yozora regular build excludes devagents
@@ -38,6 +39,7 @@ jobs:
           "version=0.2.$($n + 1)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Build release-stamped Windows candidates
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           go build -trimpath -ldflags "-s -w -H=windowsgui -X uika-resonance/internal/version.Version=${{ steps.version.outputs.version }}" -o Yozora.exe ./cmd/yozora
           go build -tags yozoradev -trimpath -ldflags "-s -w -H=windowsgui -X uika-resonance/internal/version.Version=${{ steps.version.outputs.version }}" -o Yozora-Dev.exe ./cmd/yozora
       - name: Build candidate installer
