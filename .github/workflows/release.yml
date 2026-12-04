@@ -14,6 +14,8 @@ on:
       - '**.syso'
       - 'installer/**'
       - 'assets/yozora.ico'
+      - 'assets/yozora-256.png'
+      - 'assets/assets.go'
       - 'internal/server/ui.html'
       - 'internal/server/fonts/**'
       - 'internal/tray/*.ico'
@@ -63,17 +65,25 @@ jobs:
           Write-Host "Next version: v$v"
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Test
-        run: go test ./...
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go test ./...
+          go test -tags yozoradev ./...
+          if (go list -deps ./cmd/yozora | Select-String 'devagents') { throw 'Regular Yozora build must not import devagents' }
       - name: Build
-        run: go build -trimpath -ldflags "-s -w -H=windowsgui -X uika-resonance/internal/version.Version=${{ steps.version.outputs.version }}" -o Yozora.exe ./cmd/yozora
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go build -trimpath -ldflags "-s -w -H=windowsgui -X uika-resonance/internal/version.Version=${{ steps.version.outputs.version }}" -o Yozora.exe ./cmd/yozora
+          go build -tags yozoradev -trimpath -ldflags "-s -w -H=windowsgui -X uika-resonance/internal/version.Version=${{ steps.version.outputs.version }}" -o Yozora-Dev.exe ./cmd/yozora
       - name: Check GUI subsystem
         run: |
-          # A console-subsystem exe opens a terminal window on double-click (the v0.1.1 daemon did). Require GUI (2).
-          $b = [IO.File]::ReadAllBytes("Yozora.exe")
-          $pe = [BitConverter]::ToInt32($b, 0x3C)
-          $sub = [BitConverter]::ToUInt16($b, $pe + 24 + 68)
-          if ($sub -ne 2) { throw "Yozora.exe PE subsystem is $sub, expected 2 (Windows GUI)" }
-          Write-Host "Yozora.exe PE subsystem: $sub (Windows GUI)"
+          foreach ($exe in @("Yozora.exe", "Yozora-Dev.exe")) {
+            $b = [IO.File]::ReadAllBytes($exe)
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            $sub = [BitConverter]::ToUInt16($b, $pe + 24 + 68)
+            if ($sub -ne 2) { throw "$exe PE subsystem is $sub, expected 2 (Windows GUI)" }
+            Write-Host "$exe PE subsystem: $sub (Windows GUI)"
+          }
 
       # Code signing (SignPath Foundation). Inert until the owner adds the
       # SIGNPATH_API_TOKEN secret and the SIGNPATH_ORGANIZATION_ID variable;
@@ -152,6 +162,7 @@ jobs:
       - name: Checksums
         run: |
           Copy-Item Yozora.exe dist\Yozora.exe
+          Copy-Item Yozora-Dev.exe dist\Yozora-Dev.exe
           Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist\SHA256SUMS.txt
       - name: Smoke test installed upgrade and signing continuity
         timeout-minutes: 10
@@ -182,12 +193,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v${{ steps.version.outputs.version }}"
-          gh release create $tag dist/Yozora-Setup.exe dist/Yozora.exe dist/SHA256SUMS.txt --target "${{ github.sha }}" --title "Yozora ${{ steps.version.outputs.version }}" --generate-notes --draft
+          gh release create $tag dist/Yozora-Setup.exe dist/Yozora.exe dist/Yozora-Dev.exe dist/SHA256SUMS.txt --target "${{ github.sha }}" --title "Yozora ${{ steps.version.outputs.version }}" --generate-notes --draft
           if ($LASTEXITCODE -ne 0) { throw 'Draft creation failed' }
           New-Item -ItemType Directory -Force uploaded | Out-Null
           gh release download $tag --dir uploaded
           if ($LASTEXITCODE -ne 0) { throw 'Draft asset download failed' }
-          $names = @('Yozora-Setup.exe', 'Yozora.exe', 'SHA256SUMS.txt')
+          $names = @('Yozora-Setup.exe', 'Yozora.exe', 'Yozora-Dev.exe', 'SHA256SUMS.txt')
           $actual = @(Get-ChildItem uploaded -File | Select-Object -ExpandProperty Name)
           if ($actual.Count -ne $names.Count) { throw 'Unexpected draft asset count' }
           foreach ($name in $names) {

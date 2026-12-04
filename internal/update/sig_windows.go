@@ -8,31 +8,15 @@ import (
 )
 
 var (
-	modWintrust  = syscall.NewLazyDLL("wintrust.dll")
-	modCrypt32   = syscall.NewLazyDLL("crypt32.dll")
-	modKernel32  = syscall.NewLazyDLL("kernel32.dll")
-	procVerify   = modWintrust.NewProc("WinVerifyTrust")
-	procProvData = modWintrust.NewProc("WTHelperProvDataFromStateData")
-	procProvSgnr = modWintrust.NewProc("WTHelperGetProvSignerFromChain")
-	procProvCert = modWintrust.NewProc("WTHelperGetProvCertFromChain")
-	procNameStr  = modCrypt32.NewProc("CertGetNameStringW")
-	procMove     = modKernel32.NewProc("RtlMoveMemory")
+	modWintrust           = syscall.NewLazyDLL("wintrust.dll")
+	procVerify            = modWintrust.NewProc("WinVerifyTrust")
+	procProvData          = modWintrust.NewProc("WTHelperProvDataFromStateData")
+	procProvSgnr          = modWintrust.NewProc("WTHelperGetProvSignerFromChain")
+	procProvCert          = modWintrust.NewProc("WTHelperGetProvCertFromChain")
+	procNameStr           = syscall.NewLazyDLL("crypt32.dll").NewProc("CertGetNameStringW")
+	procMove              = syscall.NewLazyDLL("kernel32.dll").NewProc("RtlMoveMemory")
+	actionGenericVerifyV2 = [16]byte{0x6b, 0xc5, 0x0a, 0x00, 0x44, 0xcd, 0xd0, 0x11, 0x8c, 0xc2, 0x00, 0xc0, 0x4f, 0xc2, 0x95, 0xee}
 )
-
-const (
-	wtdUINone           = 2
-	wtdRevokeNone       = 0
-	wtdChoiceFile       = 1
-	wtdStateVerify      = 1
-	wtdStateClose       = 2
-	wtdCacheOnlyURL     = 0x1000 // never reach the network while checking
-	certNameRDNType     = 2
-	certX500NameStr     = 3
-	subjectBufferUint16 = 512
-)
-
-// WINTRUST_ACTION_GENERIC_VERIFY_V2
-var actionGenericVerifyV2 = [16]byte{0x6b, 0xc5, 0x0a, 0x00, 0x44, 0xcd, 0xd0, 0x11, 0x8c, 0xc2, 0x00, 0xc0, 0x4f, 0xc2, 0x95, 0xee}
 
 type wintrustFileInfo struct {
 	cbStruct     uint32
@@ -57,9 +41,6 @@ type wintrustData struct {
 	signatureSettings uintptr
 }
 
-// FileSignature checks the Authenticode signature of an exe and names its
-// signer. Revocation is not checked and the network is not used, so a check
-// never stalls; the comparison that matters is subject against subject.
 func FileSignature(path string) Signature {
 	p, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
@@ -67,22 +48,16 @@ func FileSignature(path string) Signature {
 	}
 	file := wintrustFileInfo{filePath: p}
 	file.cbStruct = uint32(unsafe.Sizeof(file))
-	data := wintrustData{
-		uiChoice: wtdUINone, revocationChecks: wtdRevokeNone, unionChoice: wtdChoiceFile,
-		file: &file, stateAction: wtdStateVerify, provFlags: wtdCacheOnlyURL,
-	}
+	data := wintrustData{uiChoice: 2, unionChoice: 1, file: &file, stateAction: 1, provFlags: 0x1000}
 	data.cbStruct = uint32(unsafe.Sizeof(data))
 	r, _, _ := procVerify.Call(^uintptr(0), uintptr(unsafe.Pointer(&actionGenericVerifyV2)), uintptr(unsafe.Pointer(&data)))
 	defer func() {
-		data.stateAction = wtdStateClose
+		data.stateAction = 2
 		procVerify.Call(^uintptr(0), uintptr(unsafe.Pointer(&actionGenericVerifyV2)), uintptr(unsafe.Pointer(&data)))
 	}()
 	if int32(r) != 0 {
 		return Signature{}
 	}
-	// A signature whose signer cannot be named is no use for the same-publisher
-	// comparison, so it counts as unsigned. (Wine's WinVerifyTrust also answers
-	// success for anything, which this keeps out of the way.)
 	subject := signerSubject(data.stateData)
 	if subject == "" {
 		return Signature{}
@@ -90,9 +65,6 @@ func FileSignature(path string) Signature {
 	return Signature{Valid: true, Subject: subject}
 }
 
-// signerSubject reads the leaf certificate's subject out of the verification
-// state. The helpers return pointers into wintrust's own memory, which are
-// only ever passed back or copied out with RtlMoveMemory, never dereferenced here.
 func signerSubject(state uintptr) string {
 	if state == 0 {
 		return ""
@@ -109,16 +81,14 @@ func signerSubject(state uintptr) string {
 	if cert == 0 {
 		return ""
 	}
-	// CRYPT_PROVIDER_CERT { DWORD cbStruct; PCCERT_CONTEXT pCert; ... }: pCert is at offset 8.
 	var ctx uintptr
 	procMove.Call(uintptr(unsafe.Pointer(&ctx)), cert+unsafe.Sizeof(uintptr(0)), unsafe.Sizeof(ctx))
 	if ctx == 0 {
 		return ""
 	}
-	var buf [subjectBufferUint16]uint16
-	strType := uint32(certX500NameStr)
-	n, _, _ := procNameStr.Call(ctx, certNameRDNType, 0, uintptr(unsafe.Pointer(&strType)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if n <= 1 {
+	var buf [512]uint16
+	strType := uint32(3)
+	if n, _, _ := procNameStr.Call(ctx, 2, 0, uintptr(unsafe.Pointer(&strType)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n <= 1 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf[:])

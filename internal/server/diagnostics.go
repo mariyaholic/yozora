@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -15,8 +16,6 @@ import (
 	"uika-resonance/internal/presence"
 )
 
-// diagInput is everything the report may draw on. It has no track fields on purpose: the
-// report is pasted into public issues, so titles, tokens, client IDs and user paths stay out.
 type diagInput struct {
 	Version, OSBuild string
 	Status           presence.Status
@@ -31,8 +30,6 @@ var (
 	spaces    = regexp.MustCompile(`\s+`)
 )
 
-// redactError makes an error line safe to share: it drops user folders, URL queries, long
-// token-like strings, Discord-sized numbers and the playing track's own text.
 func redactError(msg string, secrets ...string) string {
 	msg = userPath.ReplaceAllString(msg, `%USERPROFILE%`)
 	if name := os.Getenv("USERNAME"); len(name) >= 3 {
@@ -40,41 +37,27 @@ func redactError(msg string, secrets ...string) string {
 	}
 	for _, s := range secrets {
 		if s = strings.TrimSpace(s); len([]rune(s)) >= 2 {
-			msg = replaceFold(msg, s, "<track>")
+			msg = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(s)).ReplaceAllLiteralString(msg, "<track>")
 		}
 	}
-	msg = urlQuery.ReplaceAllString(msg, "?...")
-	msg = longToken.ReplaceAllString(msg, "<redacted>")
-	msg = bigNumber.ReplaceAllString(msg, "<id>")
-	msg = spaces.ReplaceAllString(strings.TrimSpace(msg), " ")
+	msg = spaces.ReplaceAllString(strings.TrimSpace(bigNumber.ReplaceAllString(longToken.ReplaceAllString(urlQuery.ReplaceAllString(msg, "?..."), "<redacted>"), "<id>")), " ")
 	if r := []rune(msg); len(r) > 200 {
 		msg = string(r[:200]) + "..."
 	}
 	return msg
 }
 
-func replaceFold(s, old, repl string) string {
-	return regexp.MustCompile(`(?i)`+regexp.QuoteMeta(old)).ReplaceAllLiteralString(s, repl)
-}
-
 func buildDiagnostics(in diagInput) string {
-	st := in.Status
-	discord := "not running"
+	st, discord, lastErr := in.Status, "not running", "none"
 	if st.Connected {
 		discord = "connected"
 	}
-	lastErr := "none"
 	if st.LastErr != "" {
 		lastErr = redactError(st.LastErr, st.Title, st.Artist, st.Album)
 	}
 	var enabled []string
-	for _, key := range in.Cfg.Sources.Order {
-		if !player.IsBlocked(player.Track{Source: key}, in.Cfg.Sources.Blocked) {
-			enabled = append(enabled, key)
-		}
-	}
-	for _, key := range config.ToggleKeys {
-		if !contains(in.Cfg.Sources.Order, key) && !player.IsBlocked(player.Track{Source: key}, in.Cfg.Sources.Blocked) {
+	for _, key := range append(slices.Clone(in.Cfg.Sources.Order), config.ToggleKeys...) {
+		if !slices.Contains(enabled, key) && !player.IsBlocked(player.Track{Source: key}, in.Cfg.Sources.Blocked) {
 			enabled = append(enabled, key)
 		}
 	}
@@ -84,26 +67,8 @@ func buildDiagnostics(in diagInput) string {
 		}
 		return s
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Yozora diagnostics\n")
-	fmt.Fprintf(&b, "Version: %s\n", or(in.Version))
-	fmt.Fprintf(&b, "Windows: %s\n", or(in.OSBuild))
-	fmt.Fprintf(&b, "Source: %s\n", or(st.Source))
-	fmt.Fprintf(&b, "Artwork route: %s\n", or(st.Via))
-	fmt.Fprintf(&b, "Discord: %s\n", discord)
-	fmt.Fprintf(&b, "Last error: %s\n", lastErr)
-	fmt.Fprintf(&b, "Enabled sources: %s\n", or(strings.Join(enabled, ", ")))
-	fmt.Fprintf(&b, "Theme: %s\n", or(in.Cfg.UI.Theme))
-	return b.String()
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return fmt.Sprintf("Yozora diagnostics\nVersion: %s\nWindows: %s\nSource: %s\nArtwork route: %s\nDiscord: %s\nLast error: %s\nEnabled sources: %s\nTheme: %s\n",
+		or(in.Version), or(in.OSBuild), or(st.Source), or(st.Via), discord, lastErr, or(strings.Join(enabled, ", ")), or(in.Cfg.UI.Theme))
 }
 
 // windowsBuild reads the true OS version; GetVersionEx lies to apps without a manifest.
