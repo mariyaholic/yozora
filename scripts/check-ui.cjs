@@ -18,7 +18,7 @@ let state = { playing: true, activity_type: 'listening', title: 'Night Walk', ar
 let stateHTTP = 200, theme = 'yozora', motion = 'system', language = 'system', isDev = false, autostart = false;
 const sourceTag = v => `"${crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex')}"`;
 const devPosts = [];
-let devConfig = { show_project: false, show_effort: true, show_processes: true, logos: true, model_style: 'slug', hide: [] };
+let devConfig = { show_project: false, show_effort: true, show_processes: true, logos: true, model_style: 'slug', priority: 'media', hide: [] };
 const devSnapshot = { active: true, busy: true, tool: 'Codex', surface: 'CLI', state: 'Running a command', details: 'gpt-6.2-sol · xhigh · yozora', state_line: 'Running a command', large_text: 'Codex · CLI', project: 'yozora', logo_url: '/test-art.svg' };
 const cardDefaults = { paused_mode: 'show', type: 'listening', status_display: 'app', buttons_enabled: true, button_label: 'Listen along', spotify_search_fallback: true, details: '{{.Title}}', state: '{{.Artist}}', large_text: '{{.Album}}', small_text: '{{.Player}}', paused_details: '\u23f8 {{.Title}}' };
 let card = { ...cardDefaults }, hiddenRules = [];
@@ -185,6 +185,9 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await devPage.locator('#dev-state').textContent(), 'Running a command');
     await devPage.locator('#dev-show-project').check();
     assert.equal(devPosts.at(-1).show_project, true);
+    assert.equal(await devPage.locator('#dev-priority').inputValue(), 'media');
+    await devPage.locator('#dev-priority').selectOption('working');
+    assert.equal(devPosts.at(-1).priority, 'working');
     check('Yozora Dev panel, live harness display, and 5-step tutorial');
 
     // 7. CSP & console check
