@@ -318,7 +318,7 @@ func (e *Engine) step(now time.Time) {
 			}
 			return
 		}
-		if !paused && e.stepDev(now) {
+		if e.stepDev(now) { // while paused it only refreshes the Dev snapshot and returns false
 			return
 		}
 		if !e.lastActivity.IsZero() && now.Sub(e.lastActivity) > time.Duration(cfg.Presence.IdleClearSecs)*time.Second {
