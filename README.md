@@ -8,7 +8,7 @@ Yozora is my Windows music detector. It publishes what you are listening to as D
 
 Download [Yozora-Setup.exe](https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Setup.exe) from the [latest release](https://github.com/mariyaholic/yozora/releases/latest) and open it. It installs for your user only, adds a Start menu entry, and asks no admin questions. That's the whole install, I promise.
 
-Yozora is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**. If you like checking things yourself, the checksums are in `SHA256SUMS.txt` on the release page. A portable `Yozora.exe` is there too.
+Yozora is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**. A portable `Yozora.exe` is there too.
 
 ## Everyday use
 
