@@ -6,9 +6,9 @@ Active open threads and latest handoff.
 - (none open)
 
 ## Latest Handoff
-From→To: gemini.tower → mariyaholic
-Done: Fixed Windows CI failures from run `47274116614` (`browserwin.StripBrowserDecoration` Edge-only `profileSuffix`, `discordipc` blocking `testTransport.SetWriteDeadline` fallback, `tray_test.go` `Sources` map preservation), added `$PSNativeCommandUseErrorActionPreference = $true` to `.github/workflows/verify.yml` and `release.yml`, and logged `SIM-004` in `LEARNINGS.md`.
-Next: Verify PR #28 passes both `windows` and `linux-logic` jobs on GitHub Actions, then merge into `main` and monitor the `release` workflow.
-Files: `internal/browserwin/match.go`, `internal/discordipc/ipc_test.go`, `internal/tray/tray_test.go`, `.github/workflows/verify.yml`, `.github/workflows/release.yml`, `LEARNINGS.md`, `WORKSTACK.md`
-Verify: `gofmt -l` empty, `git diff --check` clean, LOC `10,435` Go prod + `3,484` Go test + `567` `ui.html` + `198` `check-ui.cjs` = `14,684 <= 14,694`, all 3 `GOOS=windows` builds + `devagents` isolation (`0` matches) + `go test -c` (default & `yozoradev`) + `TestBrowserMatchingAndParsing` (`PASS`) + `bash scripts/check-state-linux-shadow.sh` + `node` JS syntax checks all passed; `SIM-004` logged in `LEARNINGS.md`.
-Blockers: None.
+From→To: claude.impl → mariyaholic
+Done: Replaced the Yozora Dev detector with the Yozora Agents engine (`internal/devagents/detect`: Claude Code, Codex, Command Code, Cline, WorkBuddy, Gemini CLI, Antigravity, opencode, MiMo Code, Hermes, Freebuff; per-tool doing states, model and effort, logos, session timers), rebuilt `devagents.Service` on it with the same `/api/dev` config, reviewed the Dev state machines and fixed three (card flip between two working agents, stale process start after re-enabling detection, Dev snapshot frozen while paused) plus a missing start time in the publish key; inventory in `docs/INTERACTION-STATES.md`, `SIM-005` in `LEARNINGS.md`.
+Next: Review the PR from `feat/yozora-dev-engine`, run a Yozora Dev build on Windows against live sessions, and decide whether the LOC ceiling moves: Go prod is now `12,206` (detect adds `1,854`) and the recorded total is `17,140` against `14,694`.
+Files: `internal/devagents/` (`service.go`, `logo.go`, `detect/`), `internal/presence/{engine.go,dev_hooks.go,dev_yozoradev.go,dev_test.go}`, `internal/cli/dev_yozoradev.go`, `internal/server/ui.html`, `scripts/check-ui.cjs`, `scripts/check-state-linux-shadow.sh`, `go.mod`, `go.sum`, `docs/INTERACTION-STATES.md`, `LEARNINGS.md`, `WORKSTACK.md`
+Verify: `go test ./...` and `go test -tags yozoradev ./...` pass on Windows; regular build imports `0` devagents packages; both `go build ./cmd/yozora` variants build (`18,041,856` and `24,546,816` bytes); `GOOS=linux go vet -tags yozoradev ./internal/devagents/...` passes; gofmt clean on LF copies of changed files; `node --check` passes for `check-ui.cjs` and the panel script; `TestDevPauseClearsAndKeepsTheSnapshotCurrent` fails with the old pause guard restored.
+Blockers: The panel synthetic suite (`scripts/check-ui.cjs`) was not run because Playwright is not installed here; the Linux shadow script was not run on Linux.

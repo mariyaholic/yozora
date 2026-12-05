@@ -19,7 +19,7 @@ let stateHTTP = 200, theme = 'yozora', motion = 'system', language = 'system', i
 const sourceTag = v => `"${crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex')}"`;
 const devPosts = [];
 let devConfig = { show_project: false, show_effort: true, show_processes: true, logos: true, model_style: 'slug', hide: [] };
-const devSnapshot = { active: true, tool: 'Codex', surface: 'AI CLI', state: 'Working', details: 'gpt-6.2-sol · xhigh', project: 'yozora', logo_url: '/test-art.svg' };
+const devSnapshot = { active: true, busy: true, tool: 'Codex', surface: 'CLI', state: 'Running a command', details: 'gpt-6.2-sol · xhigh · yozora', state_line: 'Running a command', large_text: 'Codex · CLI', project: 'yozora', logo_url: '/test-art.svg' };
 const cardDefaults = { paused_mode: 'show', type: 'listening', status_display: 'app', buttons_enabled: true, button_label: 'Listen along', spotify_search_fallback: true, details: '{{.Title}}', state: '{{.Artist}}', large_text: '{{.Album}}', small_text: '{{.Player}}', paused_details: '\u23f8 {{.Title}}' };
 let card = { ...cardDefaults }, hiddenRules = [];
 const cardPresets = ['default', 'compact', 'album', 'detailed'].map(id => ({ id, settings: { ...cardDefaults } }));
@@ -181,6 +181,8 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await devPage.locator('#tutorial-counter').textContent(), '1 / 5');
     await devPage.locator('#tutorial-skip').click();
     await devPage.waitForFunction(() => document.getElementById('dev-harness-name').textContent === 'Codex');
+    assert.equal(await devPage.locator('#dev-model-info').textContent(), 'gpt-6.2-sol · xhigh · yozora');
+    assert.equal(await devPage.locator('#dev-state').textContent(), 'Running a command');
     await devPage.locator('#dev-show-project').check();
     assert.equal(devPosts.at(-1).show_project, true);
     check('Yozora Dev panel, live harness display, and 5-step tutorial');

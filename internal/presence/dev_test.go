@@ -91,3 +91,32 @@ func TestDevRetriesFailedClearOnIdle(t *testing.T) {
 		t.Fatalf("expected clear retry to send nil activity (count %d -> %d), got %+v", nBefore, n, last)
 	}
 }
+
+func TestDevPauseClearsAndKeepsTheSnapshotCurrent(t *testing.T) {
+	e, _, client, _ := newTestEngine(t, nil)
+	src := &stubDevSource{snap: DevSnapshot{Active: true, Tool: "Codex", State: "Thinking", Activity: &discordipc.Activity{Name: "Codex", State: "Thinking"}}}
+	e.Dev = src
+	now := time.Now()
+	e.step(now)
+	if last, _ := client.last(); last == nil || last.Name != "Codex" {
+		t.Fatalf("expected Codex activity, got %+v", last)
+	}
+	e.Pause(time.Time{})
+	e.step(now.Add(10 * time.Second))
+	if last, _ := client.last(); last != nil {
+		t.Fatalf("pause did not clear the Dev card: %+v", last)
+	}
+	src.snap = DevSnapshot{Active: true, Tool: "Codex", State: "Running a command", Activity: &discordipc.Activity{Name: "Codex", State: "Running a command"}}
+	e.step(now.Add(20 * time.Second))
+	if last, _ := client.last(); last != nil {
+		t.Fatalf("a paused engine published the Dev card: %+v", last)
+	}
+	if st := e.Status(); st.Dev == nil || st.Dev.State != "Running a command" {
+		t.Fatalf("Dev snapshot froze while paused: %+v", st.Dev)
+	}
+	e.Resume()
+	e.step(now.Add(30 * time.Second))
+	if last, _ := client.last(); last == nil || last.State != "Running a command" {
+		t.Fatalf("Dev card not republished after resume: %+v", last)
+	}
+}

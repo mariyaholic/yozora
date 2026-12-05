@@ -3,6 +3,7 @@
 package presence
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,12 +27,17 @@ func (e *Engine) stepDev(now time.Time) bool {
 	e.mu.Lock()
 	was, prevKey, cfg := e.dev.last != nil && e.dev.last.Active, e.dev.sentKey, e.Cfg.Get()
 	e.dev.last = &snap
-	paused, _ := e.pausedLocked(now)
-	if !snap.Active || snap.Activity == nil || paused {
+	if paused, _ := e.pausedLocked(now); paused {
+		// stepPause owns clearing while sharing is paused; the snapshot above
+		// still updates so the panel shows the session as it is now.
+		e.mu.Unlock()
+		return false
+	}
+	if !snap.Active || snap.Activity == nil {
 		if was {
 			e.dev.needsClear = true
 		}
-		if was || e.dev.needsClear || paused {
+		if was || e.dev.needsClear {
 			e.dev.sentKey = ""
 			e.mu.Unlock()
 			e.clear(now, "")
@@ -49,7 +55,7 @@ func (e *Engine) stepDev(now time.Time) bool {
 		e.setErr("no discord.client_id configured")
 		return true
 	}
-	key := strings.Join([]string{clientID, snap.Tool, snap.Details, snap.StateLine, snap.LogoURL, snap.State}, "\x00")
+	key := strings.Join([]string{clientID, snap.Tool, snap.Details, snap.StateLine, snap.LogoURL, snap.State, snap.LargeText, strconv.FormatInt(snap.Start, 10)}, "\x00")
 	e.mu.Lock()
 	connected := e.ipc != nil && e.ipc.Alive() && (e.ipcClientID == "" || e.ipcClientID == clientID)
 	lastSend, cleared := e.lastSend, e.cleared
