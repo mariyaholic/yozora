@@ -207,6 +207,11 @@ func (e *Engine) pick(now time.Time) *player.Track {
 	cfg := e.Cfg.Get()
 	e.mu.Lock()
 	sessions, sp := slices.Clone(e.lastSMTCSessions), e.spotify
+	var shown *player.Track
+	if e.cur != nil {
+		c := *e.cur
+		shown = &c
+	}
 	for i := range sessions {
 		if sessions[i].Source == "browser" {
 			c := e.browserCache[browserIdentity(sessions[i])]
@@ -225,7 +230,7 @@ func (e *Engine) pick(now time.Time) *player.Track {
 	if e.LocalPlayers != nil {
 		sessions = append(sessions, e.LocalPlayers(sessions)...)
 	}
-	best := player.Arbitrate(sessions, cfg.Sources.Order, cfg.Sources.Blocked)
+	best := player.ArbitrateKeeping(sessions, cfg.Sources.Order, cfg.Sources.Blocked, shown)
 	if best == nil || sp == nil || player.IsBlocked(*sp, cfg.Sources.Blocked) || strings.TrimSpace(sp.Title) == "" {
 		return best
 	}
