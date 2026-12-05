@@ -120,3 +120,55 @@ func TestDevPauseClearsAndKeepsTheSnapshotCurrent(t *testing.T) {
 		t.Fatalf("Dev card not republished after resume: %+v", last)
 	}
 }
+
+func TestDevPriorityDecidesBetweenMediaAndAgent(t *testing.T) {
+	e, res, client, _ := newTestEngine(t, nil)
+	working := DevSnapshot{Active: true, Busy: true, Tool: "Codex", State: "Thinking", Priority: "working", Activity: &discordipc.Activity{Name: "Codex", State: "Thinking"}}
+	src := &stubDevSource{snap: working}
+	e.Dev = src
+	now := time.Now()
+	e.lastSMTCSessions = []player.Track{{Source: "spotify", Title: "Song", Artist: "A", Playing: true, LastUpdated: now}}
+	last := func(want string) {
+		t.Helper()
+		if a, _ := client.last(); a == nil || a.Name != want {
+			t.Fatalf("card = %+v, want %s", a, want)
+		}
+	}
+
+	// "working": a working agent takes the card from the playing track.
+	e.step(now)
+	last("Codex")
+	if st := e.Status(); st.Service != "Codex" || st.PublishReason != "publishing" {
+		t.Fatalf("status while the agent holds the card: service %q reason %q", st.Service, st.PublishReason)
+	}
+	// The agent waits on the user: the track gets the card back, artwork first.
+	src.snap.Busy, src.snap.State = false, "Waiting on you"
+	e.step(now.Add(10 * time.Second))
+	(<-res.requests).result <- art.Lookup{}
+	e.step(now.Add(16 * time.Second))
+	last("Spotify")
+	if st := e.Status(); st.Service != "Spotify" || st.Dev == nil || st.Dev.State != "Waiting on you" {
+		t.Fatalf("status after the track took the card back: %+v", st)
+	}
+
+	// "media": the track keeps the card even while the agent works.
+	src.snap = working
+	src.snap.Priority = "media"
+	_, sent := client.last()
+	e.step(now.Add(26 * time.Second))
+	if a, n := client.last(); n != sent || a == nil || a.Name != "Spotify" {
+		t.Fatalf("media priority let the agent in: %+v (sends %d -> %d)", a, sent, n)
+	}
+
+	// "agent": the agent card wins even while it waits.
+	src.snap.Priority, src.snap.Busy = "agent", false
+	e.step(now.Add(36 * time.Second))
+	last("Codex")
+
+	// Back to "media": the track returns and its artwork is looked up again.
+	src.snap.Priority = "media"
+	e.step(now.Add(46 * time.Second))
+	(<-res.requests).result <- art.Lookup{}
+	e.step(now.Add(52 * time.Second))
+	last("Spotify")
+}

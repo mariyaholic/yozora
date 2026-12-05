@@ -21,7 +21,7 @@ func (a *devSourceAdapter) Poll(now time.Time) presence.DevSnapshot {
 	out := presence.DevSnapshot{
 		Active: snap.Active, Busy: snap.Busy, Tool: snap.Tool, Surface: snap.Surface, State: snap.State, Model: snap.Model, Effort: snap.Effort,
 		Project: snap.Project, LogoURL: snap.LogoURL, Details: snap.Details, StateLine: snap.StateLine, LargeText: snap.LargeText,
-		Start: snap.Start, ClientID: snap.ClientID,
+		Start: snap.Start, ClientID: snap.ClientID, Priority: snap.Priority,
 	}
 	if snap.Active {
 		out.Activity = &discordipc.Activity{

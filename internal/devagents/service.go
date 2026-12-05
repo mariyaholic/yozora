@@ -43,13 +43,24 @@ type Config struct {
 	LargeImage       string            `json:"large_image" toml:"large_image"`
 	Logo             map[string]string `json:"logo" toml:"logo"`
 	Apps             []CustomApp       `json:"apps" toml:"apps"`
+	// Priority says which card wins when music or video plays during an agent
+	// session: "media" keeps the media card, "agent" shows the agent card, and
+	// "working" shows the agent card only while the agent is working.
+	Priority string `json:"priority" toml:"priority"`
 }
+
+// The Priority values.
+const (
+	PriorityMedia   = "media"
+	PriorityAgent   = "agent"
+	PriorityWorking = "working"
+)
 
 func DefaultConfig() Config {
 	return Config{
 		ModelStyle: "slug", ShowEffort: true, IdleMinutes: 15, StaleBusyMinutes: 10,
 		ShowProcesses: true, Logos: true, Projects: []string{}, Hide: []string{},
-		Logo: map[string]string{}, Apps: []CustomApp{},
+		Logo: map[string]string{}, Apps: []CustomApp{}, Priority: PriorityMedia,
 	}
 }
 
@@ -69,6 +80,9 @@ type Snapshot struct {
 	LargeText string `json:"large_text,omitempty"`
 	Start     int64  `json:"start,omitempty"`
 	ClientID  string `json:"client_id,omitempty"`
+	// Priority is the config's Priority, sent with every snapshot so the
+	// engine knows which card wins while media plays.
+	Priority string `json:"priority,omitempty"`
 }
 
 // Sources are the places sessions are read from. NewService fills them from
@@ -147,6 +161,12 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if cfg.Logo == nil {
 		cfg.Logo = map[string]string{}
+	}
+	switch p := strings.ToLower(strings.TrimSpace(cfg.Priority)); p {
+	case PriorityAgent, PriorityWorking:
+		cfg.Priority = p
+	default:
+		cfg.Priority = PriorityMedia
 	}
 	return cfg
 }
@@ -251,6 +271,7 @@ func (s *Service) Poll(now time.Time) Snapshot {
 	} else {
 		s.shown = ""
 	}
+	snap.Priority = cfg.Priority
 	s.cacheAt, s.cacheGen, s.cacheSnap = now, gen, snap
 	return snap
 }

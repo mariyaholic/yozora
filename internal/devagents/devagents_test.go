@@ -229,3 +229,25 @@ func TestDefaultSourcesReadsRealFolders(t *testing.T) {
 		t.Fatalf("snap = %+v", snap)
 	}
 }
+
+func TestPriorityIsNormalizedAndSentWithTheSnapshot(t *testing.T) {
+	s, f := newTestService(t)
+	now := time.Now()
+	f.set([]detect.Session{{Tool: "Codex", Doing: detect.Running, Updated: now, FromLog: true}})
+	if got := s.GetConfig().Priority; got != PriorityMedia {
+		t.Fatalf("default priority = %q", got)
+	}
+	for _, c := range []struct{ in, want string }{{" Working ", PriorityWorking}, {"agent", PriorityAgent}, {"music", PriorityMedia}, {"", PriorityMedia}} {
+		cfg := s.GetConfig()
+		cfg.Priority = c.in
+		if err := s.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.GetConfig().Priority; got != c.want {
+			t.Fatalf("priority %q saved as %q, want %q", c.in, got, c.want)
+		}
+		if snap := s.Poll(now); snap.Priority != c.want {
+			t.Fatalf("snapshot priority = %q, want %q", snap.Priority, c.want)
+		}
+	}
+}

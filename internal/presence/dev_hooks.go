@@ -23,6 +23,7 @@ type DevSnapshot struct {
 	LargeText string               `json:"large_text,omitempty"`
 	Start     int64                `json:"start,omitempty"`
 	ClientID  string               `json:"client_id,omitempty"`
+	Priority  string               `json:"priority,omitempty"`
 	Activity  *discordipc.Activity `json:"-"`
 }
 
@@ -34,4 +35,7 @@ type devState struct {
 	last       *DevSnapshot
 	sentKey    string
 	needsClear bool
+	// overMedia is true while an agent session holds the card although
+	// music or video is playing, per the Dev priority setting.
+	overMedia bool
 }
