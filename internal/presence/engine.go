@@ -207,6 +207,11 @@ func (e *Engine) pick(now time.Time) *player.Track {
 	cfg := e.Cfg.Get()
 	e.mu.Lock()
 	sessions, sp := slices.Clone(e.lastSMTCSessions), e.spotify
+	var shown *player.Track
+	if e.cur != nil {
+		c := *e.cur
+		shown = &c
+	}
 	for i := range sessions {
 		if sessions[i].Source == "browser" {
 			c := e.browserCache[browserIdentity(sessions[i])]
@@ -225,7 +230,7 @@ func (e *Engine) pick(now time.Time) *player.Track {
 	if e.LocalPlayers != nil {
 		sessions = append(sessions, e.LocalPlayers(sessions)...)
 	}
-	best := player.Arbitrate(sessions, cfg.Sources.Order, cfg.Sources.Blocked)
+	best := player.ArbitrateKeeping(sessions, cfg.Sources.Order, cfg.Sources.Blocked, shown)
 	if best == nil || sp == nil || player.IsBlocked(*sp, cfg.Sources.Blocked) || strings.TrimSpace(sp.Title) == "" {
 		return best
 	}
@@ -311,6 +316,15 @@ func (e *Engine) step(now time.Time) {
 		e.writeState()
 	}
 
+	if cur != nil && e.stepDev(now, true) {
+		// An agent session holds the card over the playing track (Dev priority
+		// "agent" or "working"). Forget the track's identity so that when it
+		// gets the card back, its artwork resolves and debounce runs again.
+		e.mu.Lock()
+		e.lastIdentity = ""
+		e.mu.Unlock()
+		return
+	}
 	if cur == nil {
 		if revoked {
 			if canSend {
@@ -318,7 +332,7 @@ func (e *Engine) step(now time.Time) {
 			}
 			return
 		}
-		if !paused && e.stepDev(now) {
+		if e.stepDev(now, false) { // while paused it only refreshes the Dev snapshot and returns false
 			return
 		}
 		if !e.lastActivity.IsZero() && now.Sub(e.lastActivity) > time.Duration(cfg.Presence.IdleClearSecs)*time.Second {
@@ -926,7 +940,8 @@ func (e *Engine) Status() Status {
 			s.PausedUntil = &until
 		}
 	}
-	if e.cur != nil {
+	overMedia := e.devOverMediaLocked()
+	if e.cur != nil && !overMedia {
 		s.Playing, s.Source, s.Service = e.cur.Playing, e.cur.Source, serviceName(e.cur)
 		cfgType := ""
 		if cfg != nil {
@@ -936,15 +951,14 @@ func (e *Engine) Status() Status {
 		}
 		s.ActivityType = trackActivityType(e.cur, cfgType)
 		s.Title, s.Artist, s.Album, s.Elapsed, s.Duration = e.cur.Title, e.cur.Artist, e.cur.Album, e.cur.ElapsedSec(now), e.cur.DurationSec
-	} else {
-		e.fillDevStatusLocked(&s)
 	}
+	e.fillDevStatusLocked(&s, e.cur == nil || overMedia)
 	switch {
 	case e.lastErr != "":
 		s.PublishReason = "error"
 	case s.Paused:
 		s.PublishReason = "paused_sharing"
-	case e.cur == nil && s.Dev != nil && s.Dev.Active:
+	case (e.cur == nil || overMedia) && s.Dev != nil && s.Dev.Active:
 		s.PublishReason = "discord_disconnected"
 		if s.Connected {
 			s.PublishReason = "publishing"

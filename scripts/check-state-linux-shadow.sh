@@ -15,15 +15,8 @@ package localplayer
 import "uika-resonance/internal/player"
 func Enumerate([]player.Track) []player.Track { return nil }
 GO
-rm -f "$d/internal/devagents/procs_windows.go"
-if [ ! -f "$d/internal/devagents/procs_other.go" ]; then
-  cat > "$d/internal/devagents/procs_other.go" <<'GO'
-//go:build yozoradev
-package devagents
-func listRunningProcesses() []string { return nil }
-GO
-fi
-sed -i 's~//go:build !windows && yozoradev~//go:build yozoradev~' "$d/internal/devagents/procs_other.go"
+# devagents/detect lists processes through x/sys/windows; procs_other.go stands in on Linux.
+rm -f "$d/internal/devagents/detect/procs_windows.go"
 find "$d/internal" -name '*.go' -exec sed -i -E '1,3{s~^//go:build windows$~~;s~^//go:build windows && !yozoradev$~//go:build !yozoradev~;s~^//go:build windows && yozoradev$~//go:build yozoradev~;}' {} +
 python3 - "$d/internal/server/diagnostics.go" <<'PY'
 import sys

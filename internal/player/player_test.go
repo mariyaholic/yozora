@@ -116,3 +116,45 @@ func TestHiddenRules(t *testing.T) {
 		}
 	}
 }
+
+func TestArbitrateKeepsTheShownTrackAmongEquals(t *testing.T) {
+	order := []string{"browser", "spotify", "generic"}
+	a := Track{Source: "browser", AppID: "MSEdge", Player: "Edge", Title: "tab a", Playing: true}
+	b := Track{Source: "browser", AppID: "chrome.exe", Player: "Chrome", Title: "tab b", Playing: true}
+	if got := ArbitrateKeeping([]Track{a, b}, order, nil, nil); got == nil || got.Title != "tab a" {
+		t.Fatalf("nil shown keeps list order: %+v", got)
+	}
+	// Windows reorders its session list; the shown tab stays either way.
+	for _, list := range [][]Track{{a, b}, {b, a}} {
+		if got := ArbitrateKeeping(list, order, nil, &b); got == nil || got.Title != "tab b" {
+			t.Fatalf("shown track flipped away: %+v", got)
+		}
+	}
+	// The shown player moved on to its next song: it still beats an equal rival.
+	next := b
+	next.Title = "tab b, next song"
+	if got := ArbitrateKeeping([]Track{a, next}, order, nil, &b); got == nil || got.Title != next.Title {
+		t.Fatalf("same player lost to an equal rival: %+v", got)
+	}
+	// The rule only breaks ties: playing state and source order still win.
+	paused := b
+	paused.Playing = false
+	if got := ArbitrateKeeping([]Track{a, paused}, order, nil, &paused); got == nil || got.Title != "tab a" {
+		t.Fatalf("paused shown track beat a playing one: %+v", got)
+	}
+	sp := Track{Source: "spotify", AppID: "Spotify.exe", Player: "Spotify", Title: "s", Playing: true}
+	if got := ArbitrateKeeping([]Track{sp, a}, order, nil, &sp); got == nil || got.Source != "browser" {
+		t.Fatalf("shown track beat a higher source: %+v", got)
+	}
+	// A blocked shown track cannot hold the card.
+	if got := ArbitrateKeeping([]Track{a, b}, order, []string{"chrome"}, &b); got == nil || got.Title != "tab a" {
+		t.Fatalf("blocked shown track kept the card: %+v", got)
+	}
+	// Two sessions with no AppID are not treated as the same player.
+	anon1 := Track{Source: "generic", Title: "x", Playing: true}
+	anon2 := Track{Source: "generic", Title: "y", Playing: true}
+	prev := Track{Source: "generic", Title: "old", Playing: true}
+	if got := ArbitrateKeeping([]Track{anon1, anon2}, order, nil, &prev); got == nil || got.Title != "x" {
+		t.Fatalf("empty AppID matched as the same player: %+v", got)
+	}
+}
