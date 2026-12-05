@@ -50,7 +50,16 @@ func IsBlocked(t Track, blocked []string) bool {
 }
 
 func Arbitrate(tracks []Track, order, blocked []string) *Track {
-	best, bestKey := -1, [2]int{}
+	return ArbitrateKeeping(tracks, order, blocked, nil)
+}
+
+// ArbitrateKeeping picks the track to show: playing beats paused, then the
+// source order decides. Tracks tied on both (two browser tabs, two local
+// players) would otherwise go to whichever session Windows lists first, an
+// order that changes as sessions update, so among them the shown track stays:
+// first the same track, then the same player. shown may be nil.
+func ArbitrateKeeping(tracks []Track, order, blocked []string, shown *Track) *Track {
+	best, bestKey, bestStay := -1, [2]int{}, 0
 	for i := range tracks {
 		if IsBlocked(tracks[i], blocked) || strings.TrimSpace(tracks[i].Title) == "" {
 			continue
@@ -63,15 +72,29 @@ func Arbitrate(tracks []Track, order, blocked []string) *Track {
 		if tracks[i].Playing {
 			playing = 1
 		}
-		key := [2]int{playing, -p}
-		if best < 0 || key[0] > bestKey[0] || (key[0] == bestKey[0] && key[1] > bestKey[1]) {
-			best, bestKey = i, key
+		key, stay := [2]int{playing, -p}, staysShown(tracks[i], shown)
+		if best < 0 || key[0] > bestKey[0] || (key[0] == bestKey[0] && (key[1] > bestKey[1] || (key[1] == bestKey[1] && stay > bestStay))) {
+			best, bestKey, bestStay = i, key, stay
 		}
 	}
 	if best < 0 {
 		return nil
 	}
 	return &tracks[best]
+}
+
+// staysShown ranks how closely t continues the shown track: 2 for the same
+// track, 1 for the same player, 0 otherwise.
+func staysShown(t Track, shown *Track) int {
+	switch {
+	case shown == nil:
+		return 0
+	case t.Identity() == shown.Identity():
+		return 2
+	case t.Source == shown.Source && t.AppID != "" && strings.EqualFold(t.AppID, shown.AppID) && t.Player == shown.Player:
+		return 1
+	}
+	return 0
 }
 
 type HiddenRule struct {
