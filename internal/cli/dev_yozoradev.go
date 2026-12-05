@@ -19,13 +19,17 @@ type devSourceAdapter struct{ svc *devagents.Service }
 func (a *devSourceAdapter) Poll(now time.Time) presence.DevSnapshot {
 	snap := a.svc.Poll(now)
 	out := presence.DevSnapshot{
-		Active: snap.Active, Tool: snap.Tool, Surface: snap.Surface, State: snap.State, Model: snap.Model, Effort: snap.Effort,
-		Project: snap.Project, LogoURL: snap.LogoURL, Details: snap.Details, StateLine: snap.StateLine, ClientID: snap.ClientID,
+		Active: snap.Active, Busy: snap.Busy, Tool: snap.Tool, Surface: snap.Surface, State: snap.State, Model: snap.Model, Effort: snap.Effort,
+		Project: snap.Project, LogoURL: snap.LogoURL, Details: snap.Details, StateLine: snap.StateLine, LargeText: snap.LargeText,
+		Start: snap.Start, ClientID: snap.ClientID, Priority: snap.Priority,
 	}
 	if snap.Active {
 		out.Activity = &discordipc.Activity{
 			Name: snap.Tool, Type: discordipc.TypePlaying, Details: snap.Details, State: snap.StateLine,
-			Assets: &discordipc.Assets{LargeImage: snap.LogoURL, LargeText: snap.Tool},
+			Assets: &discordipc.Assets{LargeImage: snap.LogoURL, LargeText: snap.LargeText},
+		}
+		if snap.Start > 0 {
+			out.Activity.Timestamps = &discordipc.Timestamps{Start: snap.Start}
 		}
 	}
 	return out
