@@ -7,11 +7,11 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: codex.impl → codex.tower
-Done: Restored scroll motion and autoplay, centered both presence controls, highlighted the headphone logo and revised the copy.
+Done: Extended the railway, continued the harbor artwork below the player and exposed six features.
 Next: Review the updated C snapshot on feat/night-harbor.
-Files: site/index.html, site/night.css, site/site.js, docs/site-voice.md, WORKSTACK.md, LEARNINGS.md
-Verify: Chrome checked eight widths, both scroll directions, reduced motion, layout changes, sharing, autoplay, first interaction and saved pause.
-Blockers: None. Browsers can require interaction before music starts.
+Files: site/index.html, site/night.css, site/site.js, site/harbor.js, site/img, WORKSTACK.md, LEARNINGS.md
+Verify: Chrome checked the railway and the six features at desktop and phone widths.
+Blockers: None.
 
 ## Presence preview handoff
 From→To: codex.impl → codex.tower

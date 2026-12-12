@@ -158,7 +158,7 @@ if ('IntersectionObserver' in window && Element.prototype.animate) {
   const groups = [
     '.mark, header h1, header p, .moon',
     '#presence > div',
-    '#features > div:first-child, .notes details',
+    '#features > div:first-child, .notes > div',
     '.gallery h2, .gallery p, .gallery figure',
     '.tuner button',
     '#dev > div',

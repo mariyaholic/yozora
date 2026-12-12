@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Harbor railway
+
+- **Area:** design
+- **Problem cluster:** Train disappearing mid-scene
+- **Root cause:** The railway clip ended at x=747 in a 1600-unit landscape.
+- **Rationale:** Extend the bridge across the viewport and loop only after the last carriage exits.
+- **Predicted vs observed:** The train previously vanished near the midpoint. Chrome now shows it crossing the center.
+- **Provenance:** Night Harbor SVG animation check at 1440 px.
+
 ### Music on page entry
 
 - **Area:** design
