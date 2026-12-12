@@ -35,7 +35,7 @@
   a { color:var(--sky); text-underline-offset:3px; }
   a:hover { color:#c2e6ff; }
   :focus-visible { outline:2px solid var(--gold); outline-offset:3px; border-radius:var(--radius-sm); }
-  img { max-width:100%; display:block; }
+  img { max-width:100%; height:auto; display:block; }
   .nw { white-space:nowrap; }
   .wrap { width:min(1120px, calc(100% - 48px)); margin:0 auto; }
   .label { font:500 12px/16px var(--body); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
@@ -137,8 +137,8 @@
   .wordmark .star { transform-box:fill-box; transform-origin:center; animation:twinkle 600ms var(--ease-soft) 520ms backwards; }
   @keyframes light { from { opacity:0; transform:scale(.3); } }
   .sky i { animation:light 600ms var(--ease-soft) calc(300ms + var(--i, 0) * 45ms) backwards; }
-  /* Sections fade and rise once as they come into view. Only script adds .reveal, so without it everything shows. */
-  @keyframes rise { from { opacity:0; transform:translateY(18px); } }
+  /* Sections fade in as they come into view, from below or above, each time they enter. Only script adds .reveal, so without it everything shows. */
+  @keyframes rise { from { opacity:0; transform:translateY(var(--rise, 18px)); } }
   .reveal:not(.in) { opacity:0; }
   .reveal.in { animation:rise 560ms var(--ease-soft) var(--d, 0ms) backwards; }
   @media print { .reveal:not(.in) { opacity:1; } }
@@ -339,16 +339,27 @@
     });
   }
 
-  // Fade and rise once on scroll. Without IntersectionObserver everything simply shows.
+  // Fade and rise on scroll, each time an element comes back into view. Without IntersectionObserver everything simply shows.
   const reveal = document.querySelectorAll('section h2, section .lead, #dev .label, .tuner, .screen, .agents, #dev .actions, #get .actions, .grid li');
   if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver(entries => {
-      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    // Enter: add .in once the element is a little way into view, rising from the side it came in on.
+    const enter = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (!e.isIntersecting || e.target.classList.contains('in')) continue;
+        const fromTop = e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.height : innerHeight) / 2;
+        e.target.style.setProperty('--rise', fromTop ? '-18px' : '18px');
+        e.target.classList.add('in');
+      }
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    // Leave: drop .in only once the element is fully off screen, so it plays again next time.
+    const leave = new IntersectionObserver(entries => {
+      for (const e of entries) if (!e.isIntersecting) e.target.classList.remove('in');
+    }, { threshold: 0 });
     reveal.forEach(el => {
       if (el.matches('.grid li')) el.style.setProperty('--d', `${[...el.parentNode.children].indexOf(el) % 3 * 70}ms`);
       el.classList.add('reveal');
-      io.observe(el);
+      enter.observe(el);
+      leave.observe(el);
     });
   }
 </script>

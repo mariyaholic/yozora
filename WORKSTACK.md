@@ -7,8 +7,8 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: claude.impl → mariyaholic
-Done: Added the project homepage under `site/` (index, theme shots for 11 themes in English and Japanese, Outfit and Inter fonts with their OFL files) and a `pages` workflow that publishes `site/` to GitHub Pages on pushes to `main` that touch it.
-Next: Turn on GitHub Pages with source "GitHub Actions" in the repository settings, then merge; the merge runs the `pages` workflow.
-Files: `site/`, `.github/workflows/pages.yml`, `WORKSTACK.md`
-Verify: Download buttons resolve to the v0.2.7 assets `Yozora-Setup.exe` and `Yozora-Dev.exe`; page assets are all relative paths inside `site/`.
-Blockers: GitHub Pages is not enabled on the repository yet.
+Done: Homepage fixes in `site/index.html`: scroll reveals now play again each time a section re-enters the view, rising from the side it entered on, and images keep their aspect ratio when the layout narrows them.
+Next: Check the live page after the `pages` workflow deploys.
+Files: `site/index.html`, `WORKSTACK.md`
+Verify: In WebKitGTK at 1280 px, a revealed heading loses `.in` once scrolled fully out of view and regains it on return; the mascot renders at 234 x 234 for a 256 x 256 image.
+Blockers: None.
