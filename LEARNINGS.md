@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+## Narrow feature grid
+
+- **Area:** design
+- **Problem cluster:** Horizontal scrolling on small phones
+- **Root cause:** A 300px minimum column exceeded the 272px content width.
+- **Rationale:** Cap the column minimum at the available width.
+- **Predicted vs observed:** The original grid required 324px at a 320px viewport.
+- **Provenance:** Playwright Chrome, site/index.html, 320 × 900.
+
 New entries follow the Structured Incident Memory schema (`arXiv:2611.18856v1`):
 `Area` (`skills|video|deploy|design|state-machines|delegation|cli|security|data`), `Problem cluster`, `Root cause`, `Rationale`, `Predicted vs observed`, and `Provenance`.
 
