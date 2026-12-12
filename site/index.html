@@ -144,6 +144,18 @@
   .reveal:not(.in) { opacity:0; }
   .reveal.in { animation:rise 560ms var(--ease-soft) var(--d, 0ms) backwards; }
   @media print { .reveal:not(.in) { opacity:1; } }
+
+  /* Music: one floating mute button at the lower right. */
+  .music { position:fixed; right:20px; bottom:20px; z-index:20; width:48px; height:48px; display:grid; place-items:center; padding:0;
+           color:var(--gold); background:var(--panel-2); border:1px solid var(--gold-dim); border-radius:50%; cursor:pointer;
+           box-shadow:0 6px 20px rgba(0,0,0,.35); transition:background var(--duration-normal) var(--ease-soft), border-color var(--duration-normal) var(--ease-soft); }
+  .music:hover { background:var(--panel-hi); border-color:var(--gold); }
+  .music:focus-visible { outline:2px solid var(--gold); outline-offset:3px; border-radius:50%; }
+  .music svg { width:22px; height:22px; grid-area:1 / 1; }
+  .music .on { display:none; }
+  .music[aria-pressed="true"] .on { display:block; }
+  .music[aria-pressed="true"] .off { display:none; }
+  @media (forced-colors: active) { .music { border-color:ButtonText; } }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation:none !important; transition:none !important; }
     html { scroll-behavior:auto; }
@@ -232,13 +244,13 @@
         <h2 id="themes-title">Eleven themes</h2>
         <p class="lead">The control panel comes in eleven looks, in English or Japanese.</p>
         <div class="tuner" role="group" aria-label="Theme">
-          <button type="button" data-theme="yozora" aria-pressed="true">Night sky</button>
+          <button type="button" data-theme="yozora" aria-pressed="false">Night sky</button>
           <button type="button" data-theme="uika" aria-pressed="false">Uika</button>
           <button type="button" data-theme="pine" aria-pressed="false">Pine</button>
           <button type="button" data-theme="kurisu" aria-pressed="false">Kurisu</button>
           <button type="button" data-theme="ava" aria-pressed="false">Ava</button>
           <button type="button" data-theme="astra" aria-pressed="false">Astra</button>
-          <button type="button" data-theme="mariyaholic-98" aria-pressed="false">Mariyaholic-98</button>
+          <button type="button" data-theme="mariyaholic-98" aria-pressed="true">Mariyaholic-98</button>
           <button type="button" data-theme="sumimi" aria-pressed="false">Sumimi</button>
           <button type="button" data-theme="ledger" aria-pressed="false">Ledger</button>
           <button type="button" data-theme="confluence" aria-pressed="false">Confluence</button>
@@ -250,8 +262,8 @@
         </div>
       </div>
       <figure class="screen">
-        <div class="frame"><img id="shot" src="shots/yozora-en.webp" width="1120" height="1400" alt="Yozora's control panel in the Night sky theme, in English."></div>
-        <figcaption><span class="b" id="shot-name">Night sky</span><span class="label" id="shot-lang">English</span></figcaption>
+        <div class="frame"><img id="shot" src="shots/mariyaholic-98-en.webp" width="1120" height="1400" alt="Yozora's control panel in the Mariyaholic-98 theme, in English."></div>
+        <figcaption><span class="b" id="shot-name">Mariyaholic-98</span><span class="label" id="shot-lang">English</span></figcaption>
       </figure>
     </div>
   </section>
@@ -287,9 +299,15 @@
   </section>
 </main>
 
+<audio id="music" src="audio/korobeiniki-citypop.mp3" preload="auto"></audio>
+<button type="button" class="music" id="music-toggle" aria-label="Play music" aria-pressed="false">
+  <svg class="on" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <svg class="off" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+</button>
+
 <footer>
   <div class="wrap">
-    <p>Theme pictures show Yozora's control panel with a sample track. The memory figure is the one in Yozora's README.</p>
+    <p>Theme pictures show Yozora's control panel playing Maria's city-pop rendition of Korobeiniki, the music on this page. The memory figure is the one in Yozora's README.</p>
     <p>Yozora is MIT-licensed. It is not affiliated with or endorsed by Discord, Spotify, Apple, Google or Twitch. Outfit and Inter are under the SIL Open Font License.</p>
     <p>Made with love by <a href="https://github.com/mariyaholic">Maria</a>.</p>
   </div>
@@ -301,7 +319,7 @@
   const frame = document.querySelector('.screen .frame');
   let shot = document.getElementById('shot');
   const name = document.getElementById('shot-name'), langLabel = document.getElementById('shot-lang');
-  let theme = 'yozora', lang = 'en', label = 'Night sky', ticket = 0;
+  let theme = 'mariyaholic-98', lang = 'en', label = 'Mariyaholic-98', ticket = 0;
   const langName = { en: 'English', ja: 'Japanese' };
   const srcFor = (t, l) => `shots/${t}-${l}.webp`;
   async function show() {
@@ -369,6 +387,44 @@
       enter.observe(el);
       leave.observe(el);
     });
+  }
+
+  // Music: Maria's city-pop Korobeiniki plays on its own, loops after a short break, and one button mutes it.
+  // Browsers may refuse sound until the visitor interacts, so a refused start waits for the first click, tap or key.
+  const music = document.getElementById('music'), toggle = document.getElementById('music-toggle');
+  if (music && toggle) {
+    const KEY = 'yozora.site.muted', GAP_MS = 2500, GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+    let muted = false, live = false, gapTimer = 0;
+    try { muted = localStorage.getItem(KEY) === '1'; } catch (e) { /* storage blocked: start unmuted */ }
+    music.volume = 0.6;
+    const render = () => {
+      const on = !muted && live;
+      toggle.setAttribute('aria-pressed', String(on));
+      toggle.setAttribute('aria-label', on ? 'Mute music' : 'Play music');
+    };
+    const onGesture = e => {
+      if (e.target instanceof Element && e.target.closest('#music-toggle')) return;
+      disarm(); start();
+    };
+    const arm = () => { for (const t of GESTURES) addEventListener(t, onGesture, { capture: true, passive: true }); };
+    const disarm = () => { for (const t of GESTURES) removeEventListener(t, onGesture, { capture: true }); };
+    const start = () => {
+      if (muted) return;
+      music.play().then(() => { live = true; render(); }, () => { live = false; render(); arm(); });
+    };
+    music.addEventListener('ended', () => {
+      clearTimeout(gapTimer);
+      gapTimer = setTimeout(() => { music.currentTime = 0; start(); }, GAP_MS);
+    });
+    toggle.addEventListener('click', () => {
+      muted = !muted && live;
+      try { localStorage.setItem(KEY, muted ? '1' : '0'); } catch (e) { /* not saved */ }
+      disarm();
+      if (muted) { clearTimeout(gapTimer); music.pause(); live = false; render(); }
+      else start();
+    });
+    render();
+    start();
   }
 </script>
 </body>
