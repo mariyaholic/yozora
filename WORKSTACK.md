@@ -7,8 +7,8 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: claude.impl → mariyaholic
-Done: Homepage fixes in `site/index.html`: scroll reveals now play again each time a section re-enters the view, rising from the side it entered on, the hero's load animations (moon, stars, wordmark) play again whenever the hero scrolls back into view, and images keep their aspect ratio when the layout narrows them.
-Next: Check the live page after the `pages` workflow deploys.
-Files: `site/index.html`, `WORKSTACK.md`
-Verify: In WebKitGTK at 1280 px, a revealed heading loses `.in` once scrolled fully out of view and regains it on return; the mascot renders at 234 x 234 for a 256 x 256 image.
+Done: Homepage music and previews: `site/audio/korobeiniki-citypop.mp3` (Maria's city-pop Korobeiniki, re-encoded to 128 kbps, 1.4 MB) autoplays, loops after a 2.5 s break, and has one mute button fixed at the lower right that remembers its state; when the browser refuses sound, it starts on the first click, tap or key press. The 22 theme previews were re-rendered with that track playing in foobar2000, and Mariyaholic-98 is the default preview theme.
+Next: Check the live page on a phone and a desktop browser for the autoplay fallback.
+Files: `site/index.html`, `site/audio/`, `site/shots/`, `WORKSTACK.md`
+Verify: Mute, unmute, the loop gap and the refused-autoplay path were checked against a stubbed audio element; previews and the button were rendered in WebKitGTK, where audio could not play.
 Blockers: None.
