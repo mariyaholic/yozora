@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<!--
+  Yozora homepage. Colours and the moon mark come from the control panel's Night sky theme
+  (internal/server/ui.html). Claims come from README.md, internal/config, WORKSTACK.md and the
+  release workflow. The theme pictures in shots/ are the real panel rendered with a sample track.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yozora, Discord Rich Presence for the music you play on Windows</title>
+<meta name="description" content="Yozora shows what you are listening to on your Discord profile. It is a small Windows app that sits in the notification area.">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="Yozora">
+<meta property="og:description" content="Lightweight Discord Rich Presence for the music you play on Windows.">
+<meta property="og:image" content="img/yozora-256.png">
+<link rel="icon" href="img/yozora-256.png">
+<style>
+  @font-face { font-family:Outfit; src:url(fonts/outfit.woff2) format("woff2"); font-weight:100 900; font-display:swap; }
+  @font-face { font-family:Inter; src:url(fonts/inter.woff2) format("woff2"); font-weight:100 900; font-display:swap; }
+  :root {
+    --ground:#0f1117; --deep:#0a0c11; --panel:#171a22; --panel-2:#1f232d; --panel-hi:#2a2f3b;
+    --line:#2c313c; --line-strong:#4f5868;
+    --gold:#e0b758; --gold-bright:#edca79; --gold-dim:#7a6537; --gold-wash:rgba(224,183,88,.11); --on-gold:#1b1811;
+    --sky:#8dcfff; --text:#eceae6; --muted:#a9b0bd; --dim:#8c94a2;
+    --display:Outfit,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+    --body:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    --radius-sm:6px; --radius-md:10px; --radius-lg:16px;
+    --ease-soft:cubic-bezier(0.16,1,0.3,1); --duration-normal:300ms;
+    --measure:62ch;
+  }
+  * { box-sizing:border-box; }
+  html { background:var(--ground); scroll-behavior:smooth; }
+  body { margin:0; color:var(--text); font:400 15px/24px var(--body); -webkit-font-smoothing:antialiased; }
+  a { color:var(--sky); text-underline-offset:3px; }
+  a:hover { color:#c2e6ff; }
+  :focus-visible { outline:2px solid var(--gold); outline-offset:3px; border-radius:var(--radius-sm); }
+  img { max-width:100%; display:block; }
+  .nw { white-space:nowrap; }
+  .wrap { width:min(1120px, calc(100% - 48px)); margin:0 auto; }
+  .label { font:500 12px/16px var(--body); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+
+  /* Top bar */
+  .bar { position:sticky; top:0; z-index:5; background:rgba(15,17,23,.9); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+  .bar .wrap { display:flex; align-items:center; gap:24px; height:56px; }
+  .home { display:flex; align-items:center; gap:9px; text-decoration:none; color:var(--gold); font:650 20px/1 var(--display); letter-spacing:.01em; }
+  .home:hover { color:var(--gold-bright); }
+  .home img { width:24px; height:24px; }
+  .bar nav { display:flex; gap:4px; margin-left:auto; font-size:15px; }
+  .bar nav a { color:var(--muted); text-decoration:none; padding:6px 10px; border-radius:var(--radius-sm);
+               transition:color var(--duration-normal) var(--ease-soft), background var(--duration-normal) var(--ease-soft); }
+  .bar nav a:hover { color:var(--text); background:var(--panel-2); }
+
+  /* Headline: the panel's own night-sky glow, plus a few fixed stars. */
+  .hero { position:relative; overflow:hidden; border-bottom:1px solid var(--line);
+          background:radial-gradient(120% 70% at 85% -10%, rgba(141,207,255,.08), transparent 60%),
+                     radial-gradient(90% 60% at 0% -15%, rgba(224,183,88,.07), transparent 55%); }
+  .sky { position:absolute; inset:0; pointer-events:none; }
+  .sky i { position:absolute; width:3px; height:3px; border-radius:50%; background:var(--text); opacity:.5; }
+  .sky i.g { background:var(--gold); opacity:.7; }
+  .hero .wrap { position:relative; display:grid; grid-template-columns:minmax(240px, 360px) 1fr; gap:56px; align-items:center; padding:56px 0 64px; }
+  .moon { position:relative; justify-self:center; width:min(300px, 100%); aspect-ratio:1; border-radius:50%;
+          background:radial-gradient(circle at 50% 46%, #1f2534 0%, #161a24 58%, transparent 71%); display:grid; place-items:center; }
+  .moon::before { content:""; position:absolute; inset:6%; border-radius:50%; border:1px solid var(--gold-dim); opacity:.55; }
+  .moon img { width:78%; height:auto; }
+  .eyebrow { display:block; }
+  .wordmark { display:flex; align-items:center; gap:18px; margin:14px 0 0; }
+  .wordmark svg { width:64px; height:64px; flex:none; overflow:visible; }
+  .wordmark span { font:650 76px/1 var(--display); letter-spacing:-.01em; color:var(--gold); }
+  h1 { margin:20px 0 0; max-width:30ch; font:600 22px/32px var(--display); color:var(--text); }
+  .players { list-style:none; display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 0; padding:0; }
+  .players li { font-size:13px; line-height:18px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:5px 12px; }
+  .actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+  .btn { display:inline-flex; align-items:center; gap:10px; min-height:44px; padding:10px 20px; border-radius:var(--radius-md);
+         font:600 16px/1 var(--display); text-decoration:none; border:1px solid var(--line-strong); color:var(--text); background:var(--panel);
+         transition:transform var(--duration-normal) var(--ease-soft), background var(--duration-normal) var(--ease-soft), border-color var(--duration-normal) var(--ease-soft), color var(--duration-normal) var(--ease-soft); }
+  .btn:hover { color:var(--text); border-color:var(--gold); transform:translateY(-1px); }
+  .btn.primary { background:var(--gold); border-color:var(--gold); color:var(--on-gold); }
+  .btn.primary:hover { background:var(--gold-bright); border-color:var(--gold-bright); color:var(--on-gold); }
+  .fine { margin:12px 0 0; font-size:13px; line-height:20px; color:var(--dim); }
+
+  /* Sections */
+  section { padding:80px 0 8px; scroll-margin-top:56px; }
+  h2 { margin:8px 0 0; font:650 40px/1.1 var(--display); color:var(--text); letter-spacing:-.01em; }
+  .lead { margin:14px 0 0; max-width:var(--measure); font:400 18px/28px var(--body); color:var(--text); }
+
+  /* Features */
+  .grid { list-style:none; padding:0; margin:32px 0 0; display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; }
+  .grid li { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-lg); padding:22px 22px 20px;
+             transition:transform var(--duration-normal) var(--ease-soft), border-color var(--duration-normal) var(--ease-soft); }
+  .grid li:hover, .grid li:focus-within { transform:translateY(-3px); border-color:var(--gold-dim); }
+  .grid h3 { margin:0; font:600 19px/1.25 var(--display); color:var(--gold); }
+  .grid p { margin:8px 0 0; color:var(--muted); }
+  code { font:500 13px/18px Consolas,"Cascadia Mono",ui-monospace,monospace; color:var(--gold-bright); background:var(--deep); border:1px solid var(--line); border-radius:var(--radius-sm); padding:1px 6px; }
+
+  /* Themes: tuner on the left, the panel on the right. */
+  .split { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 560px); gap:48px; align-items:start; margin-top:8px; }
+  .tuner { margin-top:24px; display:flex; flex-wrap:wrap; gap:8px; }
+  .tuner + .tuner { margin-top:20px; }
+  .tuner button { font:500 15px/1 var(--body); color:var(--muted); background:var(--panel); border:1px solid var(--line-strong); border-radius:999px;
+                  min-height:40px; padding:9px 15px; cursor:pointer;
+                  transition:color var(--duration-normal) var(--ease-soft), background var(--duration-normal) var(--ease-soft), border-color var(--duration-normal) var(--ease-soft); }
+  .tuner button:hover { color:var(--text); border-color:var(--gold-dim); }
+  .tuner button[aria-pressed="true"] { color:var(--on-gold); background:var(--gold); border-color:var(--gold); }
+  .tuner button[lang="ja"] { font-family:"Yu Gothic UI","Meiryo","Noto Sans CJK JP",var(--body); }
+  .screen { margin:0; background:var(--deep); border:1px solid var(--line-strong); border-radius:var(--radius-lg); padding:10px; }
+  .screen img { width:100%; height:auto; aspect-ratio:1120 / 1400; border-radius:var(--radius-md); }
+  /* The panel goes on below; the picture fades out where it is cut. */
+  .screen .frame { position:relative; -webkit-mask-image:linear-gradient(to bottom, #000 84%, transparent); mask-image:linear-gradient(to bottom, #000 84%, transparent); }
+  .split > div:first-child { position:sticky; top:88px; }
+  .screen .frame .next { position:absolute; inset:0; opacity:0; transition:opacity 320ms var(--ease-soft); }
+  .screen .frame .next.on { opacity:1; }
+  .screen figcaption { display:flex; justify-content:space-between; gap:16px; padding:10px 6px 2px; }
+  .screen figcaption .b { color:var(--gold); }
+
+  /* Yozora Dev */
+  .dev { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 440px); gap:48px; align-items:center; }
+  .agents { list-style:none; margin:0; padding:22px; display:flex; flex-wrap:wrap; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-lg); }
+  .agents li { font:500 14px/20px var(--body); color:var(--text); background:var(--panel-2); border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px 11px; }
+  .agents li.more { color:var(--dim); background:none; border-style:dashed; }
+
+  footer { margin-top:96px; border-top:1px solid var(--line); padding:28px 0 40px; color:var(--dim); font-size:13px; line-height:20px; }
+  footer p { margin:0 0 6px; max-width:90ch; }
+  footer a { color:var(--muted); }
+
+  /* Motion: plays once, transform and opacity only, ease-soft, 200 to 600 ms. Nothing loops. */
+  @keyframes up { from { opacity:0; transform:translateY(12px); } }
+  .hero .moon     { animation:up 600ms var(--ease-soft) 0ms backwards; }
+  .hero .eyebrow  { animation:up 500ms var(--ease-soft) 60ms backwards; }
+  .hero .wordmark { animation:up 500ms var(--ease-soft) 120ms backwards; }
+  .hero h1        { animation:up 500ms var(--ease-soft) 190ms backwards; }
+  .hero .players  { animation:up 500ms var(--ease-soft) 250ms backwards; }
+  .hero .actions  { animation:up 500ms var(--ease-soft) 310ms backwards; }
+  .hero .fine     { animation:up 500ms var(--ease-soft) 370ms backwards; }
+  /* The mark's star twinkles once, like the panel's does on a track change; the sky's stars light up once. */
+  @keyframes twinkle { 0% { opacity:0; transform:scale(.2) rotate(-60deg); } 60% { opacity:1; transform:scale(1.6) rotate(10deg); } 100% { opacity:1; transform:none; } }
+  .wordmark .star { transform-box:fill-box; transform-origin:center; animation:twinkle 600ms var(--ease-soft) 520ms backwards; }
+  @keyframes light { from { opacity:0; transform:scale(.3); } }
+  .sky i { animation:light 600ms var(--ease-soft) calc(300ms + var(--i, 0) * 45ms) backwards; }
+  /* Sections fade and rise once as they come into view. Only script adds .reveal, so without it everything shows. */
+  @keyframes rise { from { opacity:0; transform:translateY(18px); } }
+  .reveal:not(.in) { opacity:0; }
+  .reveal.in { animation:rise 560ms var(--ease-soft) var(--d, 0ms) backwards; }
+  @media print { .reveal:not(.in) { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    html { scroll-behavior:auto; }
+    .reveal:not(.in) { opacity:1; }
+    .grid li:hover, .grid li:focus-within, .btn:hover { transform:none; }
+  }
+
+  @media (max-width: 860px) {
+    .hero .wrap { grid-template-columns:1fr; gap:8px; padding:24px 0 48px; }
+    .moon { width:220px; }
+    .bar nav { display:none; }
+    .wordmark { gap:12px; }
+    .wordmark svg { width:46px; height:46px; }
+    .wordmark span { font-size:56px; }
+    h1 { font-size:20px; line-height:29px; }
+    h2 { font-size:32px; }
+    section { padding-top:64px; }
+    .split, .dev { grid-template-columns:1fr; gap:24px; }
+    .split > div:first-child { position:static; }
+  }
+  @media (forced-colors: active) {
+    .tuner button[aria-pressed="true"] { outline:2px solid Highlight; }
+    .sky { display:none; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="home" href="#top" aria-label="Yozora, back to top"><img src="img/mark.svg" alt="" width="24" height="24">Yozora</a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#themes">Themes</a>
+      <a href="#dev">Yozora Dev</a>
+      <a href="#get">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="sky" aria-hidden="true">
+      <i style="left:6%;top:14%;--i:0"></i><i class="g" style="left:31%;top:8%;--i:1"></i><i style="left:47%;top:22%;--i:2"></i>
+      <i style="left:62%;top:6%;--i:3"></i><i style="left:78%;top:18%;--i:4"></i><i class="g" style="left:92%;top:10%;--i:5"></i>
+      <i style="left:88%;top:62%;--i:6"></i><i style="left:12%;top:84%;--i:7"></i><i style="left:54%;top:90%;--i:8"></i>
+      <i class="g" style="left:72%;top:80%;--i:9"></i>
+    </div>
+    <div class="wrap">
+      <div class="moon"><img src="img/yozora-256.png" width="256" height="256" alt="Yozora's mascot, a girl with long white hair wearing black and gold headphones."></div>
+      <div>
+        <span class="label eyebrow">Discord Rich Presence</span>
+        <div class="wordmark">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14.6 3.6a8.6 8.6 0 1 0 6 13.1 7 7 0 0 1-6-13.1Z" stroke="#e0b758" stroke-width="1.6" stroke-linejoin="round"/><path class="star" d="M18.2 3.4l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55Z" fill="#e0b758"/></svg>
+          <span>Yozora</span>
+        </div>
+        <h1>Shows the music you play on Windows on your Discord profile</h1>
+        <ul class="players" aria-label="Players it can show">
+          <li>Spotify</li><li>Apple Music</li><li>YouTube Music</li><li>YouTube</li><li>Twitch</li><li>VLC</li><li>foobar2000</li>
+        </ul>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Setup.exe">Download for Windows</a>
+          <a class="btn" href="https://github.com/mariyaholic/yozora">Source on GitHub</a>
+        </div>
+        <p class="fine">Free for Windows 10 and 11</p>
+      </div>
+    </div>
+  </div>
+
+  <section id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <h2 id="features-title">Features</h2>
+      <ul class="grid">
+        <li><h3>Your players</h3><p>Spotify, Apple Music, YouTube Music, browsers and local players. The highest one playing wins.</p></li>
+        <li><h3>Video too</h3><p>Turn on YouTube and Twitch to show a video thumbnail or a live stream preview.</p></li>
+        <li><h3>Shape the card</h3><p>Start from Default, Compact, Album or Detailed, then edit each line.</p></li>
+        <li><h3>Keep a track off</h3><p>Hide songs by artist or title, or pause sharing for an hour.</p></li>
+        <li><h3>Small on purpose</h3><p>It sits in the notification area and can use as little as 10&nbsp;MB of RAM.</p></li>
+        <li><h3>Asks before updating</h3><p>It looks for a new release once a day and installs it only when you say so.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="themes" aria-labelledby="themes-title">
+    <div class="wrap split">
+      <div>
+        <h2 id="themes-title">Eleven themes</h2>
+        <p class="lead">The control panel comes in eleven looks, in English or Japanese.</p>
+        <div class="tuner" role="group" aria-label="Theme">
+          <button type="button" data-theme="yozora" aria-pressed="true">Night sky</button>
+          <button type="button" data-theme="uika" aria-pressed="false">Uika</button>
+          <button type="button" data-theme="pine" aria-pressed="false">Pine</button>
+          <button type="button" data-theme="kurisu" aria-pressed="false">Kurisu</button>
+          <button type="button" data-theme="ava" aria-pressed="false">Ava</button>
+          <button type="button" data-theme="astra" aria-pressed="false">Astra</button>
+          <button type="button" data-theme="mariyaholic-98" aria-pressed="false">Mariyaholic-98</button>
+          <button type="button" data-theme="sumimi" aria-pressed="false">Sumimi</button>
+          <button type="button" data-theme="ledger" aria-pressed="false">Ledger</button>
+          <button type="button" data-theme="confluence" aria-pressed="false">Confluence</button>
+          <button type="button" data-theme="astra-light" aria-pressed="false">Astra light</button>
+        </div>
+        <div class="tuner" role="group" aria-label="Language">
+          <button type="button" data-lang="en" aria-pressed="true">English</button>
+          <button type="button" data-lang="ja" lang="ja" aria-pressed="false">日本語</button>
+        </div>
+      </div>
+      <figure class="screen">
+        <div class="frame"><img id="shot" src="shots/yozora-en.webp" width="1120" height="1400" alt="Yozora's control panel in the Night sky theme, in English."></div>
+        <figcaption><span class="b" id="shot-name">Night sky</span><span class="label" id="shot-lang">English</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="dev" aria-labelledby="dev-title">
+    <div class="wrap dev">
+      <div>
+        <span class="label">A second build</span>
+        <h2 id="dev-title">Yozora Dev</h2>
+        <p class="lead">For people who code with AI tools. It shows the tool you are using, what it is doing, its model and how long the session has run.</p>
+        <p class="lead">You choose whether music or the coding card goes first.</p>
+        <div class="actions">
+          <a class="btn" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Dev.exe">Download Yozora Dev</a>
+        </div>
+      </div>
+      <ul class="agents" aria-label="Coding tools it detects">
+        <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>opencode</li><li>Cline</li><li>Antigravity</li>
+        <li>Command Code</li><li>WorkBuddy</li><li>MiMo Code</li><li>Hermes</li><li>Freebuff</li><li class="more">Apps you add</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="get" aria-labelledby="get-title">
+    <div class="wrap">
+      <h2 id="get-title">Download</h2>
+      <p class="lead">Download <code>Yozora-Setup.exe</code> and open it. It installs for your user only and asks no admin questions.</p>
+      <p class="lead">Yozora is not code-signed yet, so Windows may warn you. Choose <span class="nw">More info</span>, then <span class="nw">Run anyway</span>.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Setup.exe">Download for Windows</a>
+        <a class="btn" href="https://github.com/mariyaholic/yozora/releases">Portable and older versions</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Theme pictures show Yozora's control panel with a sample track. The memory figure is the one in Yozora's README.</p>
+    <p>Yozora is MIT-licensed. It is not affiliated with or endorsed by Discord, Spotify, Apple, Google or Twitch. Outfit and Inter are under the SIL Open Font License.</p>
+    <p>Made with love by <a href="https://github.com/mariyaholic">Maria</a>.</p>
+  </div>
+</footer>
+
+<script>
+  // Theme pictures: the next picture is decoded first, then fades in over the current one, so no blank frame shows.
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const frame = document.querySelector('.screen .frame');
+  let shot = document.getElementById('shot');
+  const name = document.getElementById('shot-name'), langLabel = document.getElementById('shot-lang');
+  let theme = 'yozora', lang = 'en', label = 'Night sky', ticket = 0;
+  const langName = { en: 'English', ja: 'Japanese' };
+  const srcFor = (t, l) => `shots/${t}-${l}.webp`;
+  async function show() {
+    const t = ++ticket, src = srcFor(theme, lang);
+    const alt = `Yozora's control panel in the ${label} theme, in ${langName[lang]}.`;
+    const next = new Image(1120, 1400);
+    next.src = src;
+    try { await next.decode(); } catch (e) { /* show it anyway */ }
+    if (t !== ticket) return;
+    name.textContent = label;
+    langLabel.textContent = langName[lang];
+    if (reduce.matches) { shot.src = src; shot.alt = alt; return; }
+    next.className = 'next';
+    next.alt = '';
+    frame.append(next);
+    let done = false;
+    const finish = () => {
+      if (done) return; done = true;
+      const old = shot;
+      next.className = ''; next.id = 'shot'; next.alt = alt;
+      old.remove();
+      shot = next;
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => next.classList.add('on')));
+    next.addEventListener('transitionend', finish, { once: true });
+    setTimeout(finish, 700);
+  }
+  for (const b of document.querySelectorAll('.tuner button')) {
+    const warm = () => { new Image().src = b.dataset.theme ? srcFor(b.dataset.theme, lang) : srcFor(theme, b.dataset.lang); };
+    b.addEventListener('pointerenter', warm);
+    b.addEventListener('focus', warm);
+    b.addEventListener('click', () => {
+      const group = b.dataset.theme ? '[data-theme]' : '[data-lang]';
+      for (const o of document.querySelectorAll('.tuner button' + group)) o.setAttribute('aria-pressed', String(o === b));
+      if (b.dataset.theme) { theme = b.dataset.theme; label = b.textContent; } else { lang = b.dataset.lang; }
+      show();
+    });
+  }
+
+  // Fade and rise once on scroll. Without IntersectionObserver everything simply shows.
+  const reveal = document.querySelectorAll('section h2, section .lead, #dev .label, .tuner, .screen, .agents, #dev .actions, #get .actions, .grid li');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    reveal.forEach(el => {
+      if (el.matches('.grid li')) el.style.setProperty('--d', `${[...el.parentNode.children].indexOf(el) % 3 * 70}ms`);
+      el.classList.add('reveal');
+      io.observe(el);
+    });
+  }
+</script>
+</body>
+</html>
