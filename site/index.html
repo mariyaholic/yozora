@@ -123,7 +123,9 @@
   footer p { margin:0 0 6px; max-width:90ch; }
   footer a { color:var(--muted); }
 
-  /* Motion: plays once, transform and opacity only, ease-soft, 200 to 600 ms. Nothing loops. */
+  /* Motion: plays on load and again each time the hero scrolls back into view; transform and opacity only, ease-soft, 200 to 600 ms. Nothing loops. */
+  /* While the hero is fully off screen, script adds .rest so its animations start over on return. */
+  .hero.rest, .hero.rest *, .hero.rest *::before, .hero.rest *::after { animation:none !important; }
   @keyframes up { from { opacity:0; transform:translateY(12px); } }
   .hero .moon     { animation:up 600ms var(--ease-soft) 0ms backwards; }
   .hero .eyebrow  { animation:up 500ms var(--ease-soft) 60ms backwards; }
@@ -340,6 +342,12 @@
   }
 
   // Fade and rise on scroll, each time an element comes back into view. Without IntersectionObserver everything simply shows.
+  // Hero: reset its load animations while it is fully off screen, so they play again on return.
+  const hero = document.querySelector('.hero');
+  if (hero && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => hero.classList.toggle('rest', !e.isIntersecting), { threshold: 0 }).observe(hero);
+  }
+
   const reveal = document.querySelectorAll('section h2, section .lead, #dev .label, .tuner, .screen, .agents, #dev .actions, #get .actions, .grid li');
   if ('IntersectionObserver' in window) {
     // Enter: add .in once the element is a little way into view, rising from the side it came in on.
