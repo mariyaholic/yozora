@@ -7,6 +7,14 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: codex.impl → codex.tower
+Done: Added the Night Harbor website, opt-in music and activity preview, illustrated theme sleeves and Dev priority controls.
+Next: Review feat/night-harbor alongside feat/presence-preview.
+Files: site/index.html, site/night.css, site/harbor.js, site/site.js, WORKSTACK.md, LEARNINGS.md
+Verify: Chrome checked eight viewport widths, playback, sharing, four layouts, 22 captures, zoom and Dev priorities.
+Blockers: None. Release asset names checked against the workflow only.
+
+## Presence preview handoff
+From→To: codex.impl → codex.tower
 Done: Added an interactive sample presence, theme screenshot enlargement and direct Windows downloads.
 Next: Compare the local site with main.
 Files: site/index.html, WORKSTACK.md, LEARNINGS.md

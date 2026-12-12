@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Reduced motion and SVG placement
+
+- **Area:** design
+- **Problem cluster:** Missing artwork in reduced motion mode
+- **Root cause:** A universal transform reset displaced the SVG groups that position the harbor and sleeve illustrations.
+- **Rationale:** Restrict reduced motion rules to transitions and animation. Keep static SVG coordinates intact.
+- **Predicted vs observed:** The page should retain its layout when animation stops. The train and ferry moved to the origin and several sleeves lost their pattern until the reset was removed.
+- **Provenance:** Chrome screenshots of site/index.html at 1440 and 390 pixels with reduced motion enabled.
+
 ## Narrow feature grid
 
 - **Area:** design
