@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#302875"/><stop offset=".54" stop-color="#ff8193"/>
+      <stop offset=".68" stop-color="#ffc490"/><stop offset="1" stop-color="#413582"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" fill="url(#dusk)"/>
+  <circle cx="105" cy="67" r="34" fill="#ffefa8"/>
+  <path stroke="#ff9b87" stroke-width="3" d="M68 72h74M68 80h74M68 88h74"/>
+  <path fill="#493777" d="M0 95h28V68h13v15h15V46h4v37h14v16h40v-9h13V72h11v13h7V62h15v46H0Z"/>
+  <path stroke="#ffe19b" stroke-width="3" d="M130 78h5m-5 6h5m14-14h8m-8 8h8M46 89h6"/>
+  <path stroke="#fff1bd" stroke-width="2" d="M81 112h47m-55 5h36m-21 6h51m-45 7h18"/>
+  <path fill="#141737" d="M0 160V99l30-5 39 32 91 23v11ZM8 114Q29 68 27 42h6q6 35-14 77Z"/>
+  <path fill="#141737" d="M29 40Q-1 14-13 52Q8 39 22 45Q-8 47 1 81Q12 56 28 50Q46 58 52 78Q58 55 37 43Q58 34 80 45Q63 20 35 35Q44 15 62 11Q35 3 29 32Q20 6 0 10Z"/>
+  <path fill="#fffbe1" d="M128 9l2 10 10 2-10 2-2 10-2-10-10-2 10-2Z"/>
+</svg>
