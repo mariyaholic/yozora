@@ -396,7 +396,6 @@
     const KEY = 'yozora.site.muted', GAP_MS = 2500, GESTURES = ['pointerdown', 'keydown', 'touchstart'];
     let muted = false, live = false, gapTimer = 0;
     try { muted = localStorage.getItem(KEY) === '1'; } catch (e) { /* storage blocked: start unmuted */ }
-    music.volume = 0.6;
     const render = () => {
       const on = !muted && live;
       toggle.setAttribute('aria-pressed', String(on));
