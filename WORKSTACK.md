@@ -7,8 +7,8 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: claude.impl → mariyaholic
-Done: Homepage music and previews: `site/audio/korobeiniki-citypop.mp3` (Maria's city-pop Korobeiniki, re-encoded to 128 kbps, 1.4 MB) autoplays, loops after a 2.5 s break, and has one mute button fixed at the lower right that remembers its state; when the browser refuses sound, it starts on the first click, tap or key press. The 22 theme previews were re-rendered with that track playing in foobar2000, and Mariyaholic-98 is the default preview theme.
-Next: Check the live page on a phone and a desktop browser for the autoplay fallback.
-Files: `site/index.html`, `site/audio/`, `site/shots/`, `WORKSTACK.md`
-Verify: Mute, unmute, the loop gap and the refused-autoplay path were checked against a stubbed audio element; previews and the button were rendered in WebKitGTK, where audio could not play.
+Done: `site/audio/korobeiniki-citypop.mp3` is now Maria's original file byte for byte (256 kbps, 2.9 MB) in place of the 128 kbps re-encode, and the page no longer lowers the volume, so the plain `<audio>` element plays it unprocessed.
+Next: Listen on the live page.
+Files: `site/audio/korobeiniki-citypop.mp3`, `site/index.html`, `WORKSTACK.md`
+Verify: `cmp` against the Drive download shows the files identical; the page has no Web Audio code and no volume change.
 Blockers: None.
