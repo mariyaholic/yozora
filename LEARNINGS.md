@@ -1,6 +1,51 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Train motion during blocked playback
+
+- **Area:** design
+- **Problem cluster:** Stationary train on first load
+- **Root cause:** The train shared the ferry's playback condition, which required music to start.
+- **Rationale:** Run the train whenever the visitor allows motion.
+- **Predicted vs observed:** With autoplay blocked, the train remained at one position. After the fix it advanced 35 pixels in 800 ms.
+- **Provenance:** Chrome at 1440 px with the user gesture policy.
+
+### Harbor railway
+
+- **Area:** design
+- **Problem cluster:** Train disappearing mid-scene
+- **Root cause:** The railway clip ended at x=747 in a 1600-unit landscape.
+- **Rationale:** Extend the bridge across the viewport and loop only after the last carriage exits.
+- **Predicted vs observed:** The train previously vanished near the midpoint. Chrome now shows it crossing the center.
+- **Provenance:** Night Harbor SVG animation check at 1440 px.
+
+### Music on page entry
+
+- **Area:** design
+- **Problem cluster:** Playback after a browser declines autoplay
+- **Root cause:** Chrome can require a gesture before playing audible media.
+- **Rationale:** Retry playback on interaction while keeping the play button independent. Honor the existing mute preference.
+- **Predicted vs observed:** Chrome started immediately when permitted and waited for interaction under the gesture policy. A manual pause persisted across reloads.
+- **Provenance:** Desktop and mobile website checks on feat/night-harbor.
+
+### Reduced motion and SVG placement
+
+- **Area:** design
+- **Problem cluster:** Missing artwork in reduced motion mode
+- **Root cause:** A universal transform reset displaced the SVG groups that position the harbor and sleeve illustrations.
+- **Rationale:** Restrict reduced motion rules to transitions and animation. Keep static SVG coordinates intact.
+- **Predicted vs observed:** The page should retain its layout when animation stops. The train and ferry moved to the origin and several sleeves lost their pattern until the reset was removed.
+- **Provenance:** Chrome screenshots of site/index.html at 1440 and 390 pixels with reduced motion enabled.
+
+## Narrow feature grid
+
+- **Area:** design
+- **Problem cluster:** Horizontal scrolling on small phones
+- **Root cause:** A 300px minimum column exceeded the 272px content width.
+- **Rationale:** Cap the column minimum at the available width.
+- **Predicted vs observed:** The original grid required 324px at a 320px viewport.
+- **Provenance:** Playwright Chrome, site/index.html, 320 × 900.
+
 New entries follow the Structured Incident Memory schema (`arXiv:2611.18856v1`):
 `Area` (`skills|video|deploy|design|state-machines|delegation|cli|security|data`), `Problem cluster`, `Root cause`, `Rationale`, `Predicted vs observed`, and `Provenance`.
 

@@ -1,0 +1,208 @@
+@font-face { font-family:Outfit; src:url(fonts/outfit.woff2); font-weight:100 900; font-display:swap }
+@font-face { font-family:Inter; src:url(fonts/inter.woff2); font-weight:100 900; font-display:swap }
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:#0a1226; --cream:#fff2de; --gold:#ffd892; --muted:#c8cce1; --line:#8691b44f; color:var(--cream); font:16px/1.55 Inter,sans-serif }
+.wrap { width:min(88%,1300px); margin:auto }
+.sr,.skip:not(:focus) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+button,select { font:inherit; color:inherit; cursor:pointer; background:none; border:0; padding:0 }
+a { color:var(--gold); text-underline-offset:.3em }
+a:hover { color:white }
+p { color:var(--muted); max-width:61ch }
+h1,h2,strong,.btn,nav { font-family:Outfit,sans-serif }
+h2 { font-size:clamp(38px,4.2vw,68px); letter-spacing:-.052em; font-weight:430; line-height:1.06; margin:0 0 20px }
+strong { display:block; font-size:clamp(21px,2vw,30px); font-weight:470; line-height:1.3 }
+.btn,select,.switch { display:inline-flex; align-items:center; justify-content:center; border:1px solid #b4b9cd99; border-radius:40px; padding:10px 20px; text-decoration:none; font-size:16px; min-height:44px }
+.btn:hover,select:hover,.switch button:hover { background-color:#ffffff12 }
+.btn.primary,#play { background:var(--gold); color:#191c32; border-color:transparent; font-weight:560 }
+.btn.primary:hover,#play:hover { background:#ffebc9 }
+.label { color:var(--gold); font:13px/1.3 Consolas,monospace; letter-spacing:.11em; text-transform:uppercase; margin-bottom:7px }
+
+/* The waterline stays below the type as the horizon scales. */
+.skyline { position:relative; isolation:isolate; overflow:hidden; height:clamp(560px,68svh,810px);
+  background:linear-gradient(#070e25,#1b2c59 32%,#595790 52%,#cc7898 66%,#ffbc92 78%) }
+nav { display:flex; align-items:center; gap:clamp(16px,3vw,46px); padding:16px 0; border-bottom:1px solid var(--line) }
+nav a { color:var(--cream); text-decoration:none }
+nav a:hover { text-decoration:underline; text-underline-offset:.4em }
+.mark { margin-right:auto; display:flex; align-items:center; gap:12px; color:var(--gold); letter-spacing:.2em; font-weight:600 }
+header { padding-top:clamp(16px,2svh,38px) }
+h1 { font-size:clamp(100px, min(12vw,18svh),214px); font-weight:420; letter-spacing:-.08em; line-height:.96; margin:0 0 .16em -.055em }
+header p { color:white; font:350 clamp(21px,min(2.4vw,3.1svh),34px)/1.32 Outfit; margin:0; text-shadow:0 1px 6px #14163499 }
+#harbor,#harbor svg,.moon { position:absolute; z-index:-1; pointer-events:none }
+#harbor,.stars { inset:0; width:100%; height:100% }
+.coast { bottom:-1px; left:0; width:100%; height:59% }
+.moon { width:clamp(150px,min(15vw,23svh),268px); aspect-ratio:1; top:21%; left:74%; border-radius:50%;
+  box-shadow:inset 2.4em -1.7em 0 -.25em #ffdf9e; transform:translateX(-50%) rotate(-12deg); filter:drop-shadow(0 0 36px #ffd37777); font-size:clamp(13px,min(1.4vw,2svh),24px) }
+.moon::before { content:"✦"; font-size:3.5em; position:absolute; left:56%; top:18%; color:var(--gold); line-height:1 }
+#beam { transition:opacity .45s }
+.private #beam,.private .receiver i { opacity:0 }
+@media(prefers-reduced-motion:no-preference) {
+  html { scroll-behavior:smooth }
+  .train { animation:commute 44s linear -15.18s infinite }
+  .ferry { animation:crossing 53s linear infinite alternate paused }
+  .listening .ferry { animation-play-state:running }
+}
+@keyframes commute {
+  from { transform:translateX(-690px) }
+  to { transform:translateX(1280px) }
+}
+@keyframes crossing {
+  0% { transform:translateX(-154px) }
+  100% { transform:translateX(175px) }
+}
+
+/* The local player and the sample Discord card remain independently controllable. */
+#presence,#features,.gallery,#dev { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:8%; padding-block:clamp(60px,7vw,105px) }
+#presence { padding:22px 0 37px; border-bottom:1px solid var(--line); gap:5% }
+#presence span,.studio span { display:block; color:var(--muted); font-size:15px }
+.track,.receiver,.seek,.controls { display:flex; gap:18px; align-items:center }
+#play { border-radius:50%; width:54px; height:54px; margin-left:auto; flex:none; display:grid; place-items:center }
+#play svg { fill:currentColor; width:24px }
+.seek { margin-top:12px; font:14px Consolas,monospace }
+.seek input { flex:1; min-width:0; accent-color:var(--gold); cursor:pointer }
+.receiver { justify-content:space-between; padding:15px 0 15px 10%; border-left:1px solid var(--line) }
+#song { display:flex; align-items:center; gap:14px; margin-top:8px }
+#cover { width:68px; height:68px; border-radius:8px; box-shadow:0 0 0 1px #ffffff26 }
+#song small { color:#b0b8d4; font-size:13px }
+#artist { font-variant-numeric:tabular-nums }
+.receiver i { display:inline-block; margin-right:10px; width:8px; height:8px; background:var(--gold); box-shadow:0 0 12px #ffc766; border-radius:50% }
+.controls { flex-direction:column; gap:8px; flex:0 0 158px }
+.controls>* { width:100% }
+.controls label { position:relative; display:block }
+.controls label::after {
+  content:""; position:absolute; right:16px; top:50%; width:6px; height:6px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-70%) rotate(45deg); pointer-events:none
+}
+.controls .btn,.controls select {
+  width:100%; height:44px; font:450 16px/1.25 Outfit,sans-serif;
+  padding:0 8px; text-align:center; white-space:nowrap
+}
+select { display:block; text-align-last:center; appearance:none; background:#131f3d }
+select:disabled { opacity:.55 }
+#paused { min-height:62px; font-size:18px; padding-top:12px }
+#features { align-items:start }
+main {
+  background:url("img/sky.svg") repeat, radial-gradient(ellipse at 95% 32%,#213860,transparent 32%),
+    radial-gradient(ellipse at 7% 72%,#36264d,transparent 30%)
+}
+#features .notes { display:grid; grid-template-columns:1fr 1fr; gap:12px 28px }
+#features h3 { font:500 20px Outfit; margin:0 0 8px; color:var(--gold) }
+#features .notes p { margin:0 0 16px }
+.feature-art { display:block; width:100%; margin:26px 0; border-radius:14px }
+summary { cursor:pointer; font:450 21px Outfit; padding:17px 0 }
+details { border-top:1px solid var(--line) }
+details p { margin-top:0 }
+
+/* Each sleeve selects a real capture from the desktop app. */
+#themes { background:url("img/sky.svg") 120px 80px,linear-gradient(154deg,#32274d,#14234a 54%,#111a34) }
+.gallery { grid-template-columns:1.13fr 1fr; gap:7% }
+.tuner { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:21px 14px; margin-top:36px }
+.tuner button { display:block; position:relative; align-self:start; font:15px Outfit; text-align:left; overflow-wrap:anywhere; color:var(--muted) }
+.tuner button::before { content:""; position:absolute; width:82%; aspect-ratio:1; left:9%; top:0; border-radius:50%;
+  background:radial-gradient(circle,#20233b 3%,var(--gold) 4% 24%,transparent 25%),repeating-radial-gradient(#050711 0 2px,#252634 3px 4px);
+  transition:transform .25s }
+.tuner button[aria-pressed=true]::before { transform:translateY(-18%) }
+.tuner svg { position:relative }
+.tuner button[aria-pressed=true] { color:var(--gold) }
+.tuner button[aria-pressed=true] svg { outline:2px solid var(--gold); outline-offset:4px }
+.tuner svg { display:block; width:100%; margin-bottom:10px; box-shadow:0 9px 18px #0005; transition:transform .2s ease }
+.tuner button:hover svg { transform:translateY(-5px) }
+figure { margin:0; min-width:0 }
+figcaption,form { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:15px }
+.switch { padding:3px; font-size:14px; flex:none }
+.switch button { border-radius:30px; padding:8px 13px; font-weight:500 }
+.switch button[aria-pressed=true] { color:#15162c; background:var(--cream) }
+#zoom,#shot { width:100%; height:auto; display:block }
+#zoom { color:var(--gold); cursor:zoom-in }
+#shot { border-radius:12px; box-shadow:0 15px 40px #06091a77; margin-bottom:12px }
+body:has(dialog[open]) { overflow:hidden }
+dialog { width:min(96%,1160px); max-height:95svh; border:1px solid var(--line); background:#101a33; color:inherit; padding:0 12px; border-radius:16px }
+dialog::backdrop { background:#02081bd9 }
+dialog img { display:block; width:100%; cursor:zoom-in }
+dialog img.actual { width:max(1120px,150%); cursor:zoom-out }
+form { background:#101a33; position:sticky; top:0; left:0; padding:10px; margin:0 }
+form strong { margin-right:auto; font-size:17px }
+
+/* Desk monitor and a view across the bay. */
+#dev { grid-template-columns:1.1fr 1fr }
+#dev details { margin:25px 0; border-block:1px solid var(--line) }
+.agents { display:flex; list-style:none; gap:7px 20px; padding:0; flex-wrap:wrap; color:var(--muted) }
+.studio { display:grid; justify-items:center; isolation:isolate; position:relative; padding:56px 10px 28px; overflow:hidden; border-radius:6px;
+  background:linear-gradient(#152652,#855987 50%,#30446b 50%,#0d1427 76%,#39314d 76%,#221d31) }
+.studio::before { content:""; position:absolute; inset:0; z-index:-1; background:
+  repeating-linear-gradient(90deg,transparent 0 18%,#0a1429 18% 20%) top / 100% 76% no-repeat,
+  repeating-linear-gradient(0deg,#131330ab 0 5px,transparent 5px 15px) top / 100% 42% no-repeat }
+.monitor { width:min(360px,90%); background:radial-gradient(ellipse at bottom left,#283654,#0c1224); border:10px solid #060b18; border-bottom-width:18px; padding:22px; border-radius:12px; position:relative; margin-bottom:55px; box-shadow:0 15px 35px #02081791 }
+.monitor::before { position:absolute; content:""; top:100%; width:18%; height:53px; left:41%; z-index:-1; background:#10111e }
+.monitor::after { position:absolute; content:""; top:calc(100% + 46px); width:56%; height:8px; left:22%; background:#090b16; border-radius:8px }
+#get { padding:72px 0 150px; background:url("img/bay.svg") center bottom / auto 146px repeat-x,url("img/sky.svg"),linear-gradient(#17274c,#553c60) }
+#get h2 { margin-top:20px }
+.actions { display:flex; gap:12px; flex-wrap:wrap; margin:30px 0 }
+footer { padding:34px 0; color:var(--muted); font-size:14px }
+footer p { max-width:90ch }
+
+@media(max-width:1050px) {
+  #presence { gap:3% }
+  .receiver { padding-left:6% }
+  .tuner { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .gallery { grid-template-columns:1fr 1fr; gap:5% }
+}
+@media(max-width:890px) {
+  .wrap { width:91% }
+  .coast { width:135%; left:-26% }
+  #presence,#features,.gallery,#dev { grid-template-columns:1fr; gap:32px }
+  .receiver { padding:0; border:0 }
+  .tuner { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .studio { order:2 }
+  figure { width:min(100%,560px); margin:auto }
+  nav { gap:14px }
+  .mark span { display:none }
+  .moon { left:80%; top:26% }
+  header p { font-size:20px }
+}
+@media(max-width:600px) {
+  #song { gap:8px }
+  #song strong { font-size:17px }
+  #cover { width:46px; height:46px }
+  #features .notes { grid-template-columns:1fr; gap:6px }
+  nav { padding-block:14px; gap:12px; font-size:14px }
+  nav .btn { font-size:14px; padding:8px 13px }
+  nav a[href="#features"] { display:none }
+  .skyline { height:480px }
+  .coast { width:160%; left:-44%; height:56% }
+  .moon { font-size:8px; width:88px; left:81%; top:44% }
+  header { padding-top:20px }
+  h1 { font-size:82px }
+  header p { font-size:18px }
+  #presence { padding:14px 0 28px; gap:18px }
+  .track,.receiver { gap:10px }
+  .track img { width:60px; height:60px }
+  .mark img { width:42px; height:42px }
+  .controls { flex-basis:124px }
+  .controls .btn,.controls select { padding:8px; font-size:14px }
+  #presence span { font-size:13px }
+  .label { font-size:11px; letter-spacing:.05em }
+  .tuner { gap:18px 11px }
+  .tuner button { font-size:13px }
+  .switch button { padding:8px 10px }
+  figcaption strong { font-size:18px }
+  .monitor { padding:15px }
+  .monitor span { font-size:13px }
+  .studio { padding-inline:0 }
+  .actions { flex-direction:column }
+  form { flex-wrap:wrap; padding:6px 0 }
+  form strong { flex-basis:100% }
+}
+@media(max-width:355px) {
+  #cover { width:38px; height:38px }
+  #song strong { font-size:15px }
+  nav { gap:8px; font-size:13px }
+  nav .btn { padding-inline:9px }
+  .mark img { width:36px; height:36px }
+  header p { font-size:16px }
+}
+@media(prefers-reduced-motion: reduce) {
+  *,*::before,*::after { transition:none!important }
+  .tuner button:hover svg { transform:none }
+}
