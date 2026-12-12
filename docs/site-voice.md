@@ -1,0 +1,19 @@
+# Yozora website voice
+
+Keep the public site warm, personal and precise. Use a conversational tone for music and a neutral tone for privacy and installation.
+
+1. Describe what friends see on Discord.
+2. Omit final periods on short standalone lines. Keep normal punctuation in paragraphs.
+3. Distinguish the browser sample from the Windows app.
+
+Prefer “play”, “share” and “hide”. Avoid “effortless”, “immersive” and “unlock”.
+
+Examples from the original site include “Your players”, “Video too”, “Shape the card”, “Keep a track off” and “Free for Windows 10 and 11”.
+
+| Claim | Evidence |
+|---|---|
+| Memory as low as 10 MB in the developer’s use | [Developer’s description](../README.md#yozora) |
+| Player priority, layouts, hour-long pause and update schedule | [Everyday use](../README.md#everyday-use) and [configuration](../internal/config/) |
+| Eleven themes with English and Japanese screenshots | [Site captures](../site/shots/) |
+| Downloads, Windows warning and release assets | [Installation](../README.md#install) and [workflows](../.github/workflows/) |
+| Example track, coding session and duration | [Sample data](../site/index.html) |
