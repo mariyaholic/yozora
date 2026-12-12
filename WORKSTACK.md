@@ -7,10 +7,10 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: codex.impl → codex.tower
-Done: Extended the railway, continued the harbor artwork below the player and exposed six features.
+Done: Decoupled the train from music playback and added an original cover to the sample Discord card.
 Next: Review the updated C snapshot on feat/night-harbor.
-Files: site/index.html, site/night.css, site/site.js, site/harbor.js, site/img, WORKSTACK.md, LEARNINGS.md
-Verify: Chrome checked the railway and the six features at desktop and phone widths.
+Files: site/index.html, site/night.css, site/site.js, site/img/after-hours.svg, WORKSTACK.md, LEARNINGS.md
+Verify: Chrome confirmed motion with audio blocked and paused, reduced motion, privacy and four layouts at four widths.
 Blockers: None.
 
 ## Presence preview handoff

@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Train motion during blocked playback
+
+- **Area:** design
+- **Problem cluster:** Stationary train on first load
+- **Root cause:** The train shared the ferry's playback condition, which required music to start.
+- **Rationale:** Run the train whenever the visitor allows motion.
+- **Predicted vs observed:** With autoplay blocked, the train remained at one position. After the fix it advanced 35 pixels in 800 ms.
+- **Provenance:** Chrome at 1440 px with the user gesture policy.
+
 ### Harbor railway
 
 - **Area:** design

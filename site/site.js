@@ -8,8 +8,9 @@ let sharing = true;
 
 function renderCard() {
   el('title').textContent = layout.value === 'Album' ? 'After Hours' : 'Korobeiniki';
-  el('song').title = { Default: 'After Hours', Album: 'Korobeiniki', Detailed: '#3 · After Hours', Compact: '' }[layout.value];
-  el('tooltip').textContent = el('song').title ? 'Artwork · ' + el('song').title : 'No artwork tooltip';
+  const caption = { Default: 'After Hours', Album: 'Korobeiniki', Detailed: '#3 · After Hours', Compact: '' }[layout.value];
+  el('cover').title = caption;
+  el('album').textContent = caption;
   el('song').hidden = !sharing;
   el('paused').hidden = sharing;
   layout.disabled = !sharing;
@@ -23,8 +24,7 @@ function renderTime() {
   seek.value = music.currentTime;
   seek.setAttribute('aria-valuetext', elapsed);
   el('elapsed').textContent = elapsed;
-  const extended = layout.value === 'Detailed';
-  el('artist').textContent = 'Maria' + (extended ? ' · After Hours' : '') + (music.paused && !music.currentTime ? '' : ' · ' + elapsed);
+  el('artist').textContent = 'Maria' + (music.paused && !music.currentTime ? '' : ' · ' + elapsed);
 }
 
 function metadata() {

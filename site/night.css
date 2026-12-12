@@ -38,9 +38,9 @@ header p { color:white; font:350 clamp(21px,min(2.4vw,3.1svh),34px)/1.32 Outfit;
 .private #beam,.private .receiver i { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
   html { scroll-behavior:smooth }
-  .train { animation:commute 44s linear -15.18s infinite paused }
+  .train { animation:commute 44s linear -15.18s infinite }
   .ferry { animation:crossing 53s linear infinite alternate paused }
-  .listening :is(.train,.ferry) { animation-play-state:running }
+  .listening .ferry { animation-play-state:running }
 }
 @keyframes commute {
   from { transform:translateX(-690px) }
@@ -61,7 +61,10 @@ header p { color:white; font:350 clamp(21px,min(2.4vw,3.1svh),34px)/1.32 Outfit;
 .seek { margin-top:12px; font:14px Consolas,monospace }
 .seek input { flex:1; min-width:0; accent-color:var(--gold); cursor:pointer }
 .receiver { justify-content:space-between; padding:15px 0 15px 10%; border-left:1px solid var(--line) }
-#tooltip { color:#b0b8d4; font-size:12px }
+#song { display:flex; align-items:center; gap:14px; margin-top:8px }
+#cover { width:68px; height:68px; border-radius:8px; box-shadow:0 0 0 1px #ffffff26 }
+#song small { color:#b0b8d4; font-size:13px }
+#artist { font-variant-numeric:tabular-nums }
 .receiver i { display:inline-block; margin-right:10px; width:8px; height:8px; background:var(--gold); box-shadow:0 0 12px #ffc766; border-radius:50% }
 .controls { flex-direction:column; gap:8px; flex:0 0 158px }
 .controls>* { width:100% }
@@ -159,6 +162,9 @@ footer p { max-width:90ch }
   header p { font-size:20px }
 }
 @media(max-width:600px) {
+  #song { gap:8px }
+  #song strong { font-size:17px }
+  #cover { width:46px; height:46px }
   #features .notes { grid-template-columns:1fr; gap:6px }
   nav { padding-block:14px; gap:12px; font-size:14px }
   nav .btn { font-size:14px; padding:8px 13px }
@@ -189,6 +195,8 @@ footer p { max-width:90ch }
   form strong { flex-basis:100% }
 }
 @media(max-width:355px) {
+  #cover { width:38px; height:38px }
+  #song strong { font-size:15px }
   nav { gap:8px; font-size:13px }
   nav .btn { padding-inline:9px }
   .mark img { width:36px; height:36px }
