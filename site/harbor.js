@@ -78,14 +78,13 @@
       </g>
       ${skyline(true)}
       <!-- Elevated railway. -->
-      <path stroke="#141d3c" fill="none" stroke-width="9" d="M0 318H745M0 323H745"/>
-      ${repeat(13,i=>rect(i*59,325,9,26,'#141d3c'))}
-      <clipPath id="rail"><rect width="747" height="350"/></clipPath>
-      <g clip-path="url(#rail)"><g transform="translate(333 297)"><g class="train">
+      <path stroke="#141d3c" fill="none" stroke-width="9" d="M0 318H1600M0 323H1600"/>
+      ${repeat(28,i=>rect(i*59,325,9,26,'#141d3c'))}
+      <g transform="translate(333 297)"><g class="train">
         ${repeat(5,i=>`<g transform="translate(${i*69})"><rect width="67" height="16" rx="3" fill="#d195a2"/>
           <path stroke="#453764" stroke-width="3" d="M0 13H67"/>
           <path stroke="#ffefbf" stroke-width="6" stroke-dasharray="6 2" d="M4 6H64"/></g>`)}
-      </g></g></g>
+      </g></g>
       <!-- Lighthouse and breakwater. -->
       <path fill="#121935" d="M1096 351l23-10 16 1 72-10 66 2 61-12 266 13v18zM1185 342l10-110h20l9 110Z"/>
       <path fill="#fa937c" d="M1195 233h8l-4 99-13 2Z"/>
