@@ -6,7 +6,6 @@ body { margin:0; background:#0a1226; --cream:#fff2de; --gold:#ffd892; --muted:#c
 .wrap { width:min(88%,1300px); margin:auto }
 .sr,.skip:not(:focus) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 button,select { font:inherit; color:inherit; cursor:pointer; background:none; border:0; padding:0 }
-:focus-visible { outline:3px solid #a4dcff; outline-offset:4px }
 a { color:var(--gold); text-underline-offset:.3em }
 a:hover { color:white }
 p { color:var(--muted); max-width:61ch }
@@ -22,7 +21,7 @@ strong { display:block; font-size:clamp(21px,2vw,30px); font-weight:470; line-he
 /* The waterline stays below the type as the horizon scales. */
 .skyline { position:relative; isolation:isolate; overflow:hidden; height:clamp(560px,68svh,810px);
   background:linear-gradient(#070e25,#1b2c59 32%,#595790 52%,#cc7898 66%,#ffbc92 78%) }
-nav { display:flex; align-items:center; gap:clamp(16px,3vw,46px); padding:20px 0; border-bottom:1px solid var(--line) }
+nav { display:flex; align-items:center; gap:clamp(16px,3vw,46px); padding:16px 0; border-bottom:1px solid var(--line) }
 nav a { color:var(--cream); text-decoration:none }
 nav a:hover { text-decoration:underline; text-underline-offset:.4em }
 .mark { margin-right:auto; display:flex; align-items:center; gap:12px; color:var(--gold); letter-spacing:.2em; font-weight:600 }
@@ -38,6 +37,7 @@ header p { color:white; font:350 clamp(21px,min(2.4vw,3.1svh),34px)/1.32 Outfit;
 #beam { transition:opacity .45s }
 .private #beam,.private .receiver i { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
+  html { scroll-behavior:smooth }
   .train { animation:commute 35s linear infinite paused }
   .ferry { animation:crossing 53s linear infinite alternate paused }
   .listening :is(.train,.ferry) { animation-play-state:running }
@@ -65,9 +65,19 @@ header p { color:white; font:350 clamp(21px,min(2.4vw,3.1svh),34px)/1.32 Outfit;
 .receiver { justify-content:space-between; padding:15px 0 15px 10%; border-left:1px solid var(--line) }
 #tooltip { color:#b0b8d4; font-size:12px }
 .receiver i { display:inline-block; margin-right:10px; width:8px; height:8px; background:var(--gold); box-shadow:0 0 12px #ffc766; border-radius:50% }
-.controls { flex-direction:column; gap:7px; min-width:152px }
-.controls>* ,select { width:100% }
-select { background:#131f3d; padding:8px 14px; font-size:15px }
+.controls { flex-direction:column; gap:8px; flex:0 0 158px }
+.controls>* { width:100% }
+.controls label { position:relative; display:block }
+.controls label::after {
+  content:""; position:absolute; right:16px; top:50%; width:6px; height:6px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-70%) rotate(45deg); pointer-events:none
+}
+.controls .btn,.controls select {
+  width:100%; height:44px; font:450 16px/1.25 Outfit,sans-serif;
+  padding:0 8px; text-align:center; white-space:nowrap
+}
+select { display:block; text-align-last:center; appearance:none; background:#131f3d }
 select:disabled { opacity:.55 }
 #paused { min-height:62px; font-size:18px; padding-top:12px }
 #features { align-items:start }
@@ -155,7 +165,8 @@ footer p { max-width:90ch }
   #presence { padding:14px 0 28px; gap:18px }
   .track,.receiver { gap:10px }
   .track img { width:60px; height:60px }
-  .controls { min-width:124px }
+  .mark img { width:42px; height:42px }
+  .controls { flex-basis:124px }
   .controls .btn,.controls select { padding:8px; font-size:14px }
   #presence span { font-size:13px }
   .label { font-size:11px; letter-spacing:.05em }
@@ -171,6 +182,9 @@ footer p { max-width:90ch }
   form strong { flex-basis:100% }
 }
 @media(max-width:355px) {
+  nav { gap:8px; font-size:13px }
+  nav .btn { padding-inline:9px }
+  .mark img { width:36px; height:36px }
   header p { font-size:16px }
 }
 @media(prefers-reduced-motion: reduce) {

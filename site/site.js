@@ -36,14 +36,41 @@ function metadata() {
 music.onloadedmetadata = metadata;
 music.ontimeupdate = renderTime;
 seek.oninput = () => { music.currentTime = Number(seek.value); };
-play.onclick = async () => {
-  if (!music.paused) return music.pause();
+const muteKey = 'yozora.site.muted';
+let muted = false;
+try { muted = localStorage.getItem(muteKey) === '1'; } catch { /* Use the default. */ }
+
+// A browser may wait for a gesture before allowing audible playback.
+function retryMusic(event) {
+  if (play.contains(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+  if (!muted && music.paused) startMusic();
+}
+function stopWaiting() {
+  document.removeEventListener('click', retryMusic, true);
+  document.removeEventListener('keydown', retryMusic, true);
+}
+async function startMusic() {
+  stopWaiting();
   try {
     await music.play();
     el('audio-error').textContent = '';
-  } catch {
-    el('audio-error').textContent = 'Could not play the sample.';
+  } catch (error) {
+    if (muted || error.name === 'AbortError') return;
+    if (error.name === 'NotAllowedError') {
+      document.addEventListener('click', retryMusic, true);
+      document.addEventListener('keydown', retryMusic, true);
+    } else {
+      el('audio-error').textContent = 'Could not play the sample';
+    }
   }
+}
+play.onclick = () => {
+  stopWaiting();
+  muted = !music.paused;
+  try { localStorage.setItem(muteKey, muted ? '1' : '0'); } catch { /* Session only. */ }
+  if (muted) music.pause();
+  else startMusic();
 };
 music.onplay = music.onpause = () => {
   document.body.classList.toggle('listening', !music.paused);
@@ -56,6 +83,7 @@ layout.onchange = renderCard;
 metadata();
 renderCard();
 el('presence').hidden = false;
+if (!muted) startMusic();
 
 // Each jacket shares a printed catalog number. The designs are indexed by the app's theme IDs.
 const series = (n, draw) => Array.from({length:n}, (_,i)=>draw(i)).join('');
@@ -121,3 +149,60 @@ priorities.forEach((b,i) => b.onclick = () => {
   mark(priorities,b);
   el('session').innerHTML = i ? '<strong>Korobeiniki</strong><span>Maria</span><span>After Hours</span>' : coding;
 });
+
+// Let the page stay visible without motion support and when visitors jump to a link.
+if ('IntersectionObserver' in window && Element.prototype.animate) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const active = new Map();
+  const visible = new WeakSet();
+  const groups = [
+    '.mark, header h1, header p, .moon',
+    '#presence > div',
+    '#features > div:first-child, .notes details',
+    '.gallery h2, .gallery p, .gallery figure',
+    '.tuner button',
+    '#dev > div',
+    '#get .label, #get h2, #get .actions, #get p, footer'
+  ];
+  const delays = new Map();
+  function enter(item, fromTop) {
+    if (visible.has(item)) return;
+    visible.add(item);
+    if (reduced.matches || active.has(item) || item.matches(':focus-within')) return;
+    const animation = item.animate([
+      { opacity:0, translate:fromTop ? '0 -18px' : '0 18px' },
+      { opacity:1, translate:'0 0' }
+    ], {
+      duration:560, easing:'cubic-bezier(.22,1,.36,1)', fill:'backwards',
+      delay:delays.get(item)
+    });
+    active.set(item, animation);
+    animation.onfinish = animation.oncancel = () => active.delete(item);
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) enter(entry.target, entry.boundingClientRect.top < 0);
+      else visible.delete(entry.target);
+    }
+  });
+  for (const selector of groups) {
+    document.querySelectorAll(selector).forEach((item, i) => {
+      delays.set(item, Math.min(i, 4) * 48);
+      observer.observe(item);
+    });
+  }
+  // Start the first frame before the observer's asynchronous callback.
+  if (!reduced.matches) {
+    const initial = [...delays.keys()].filter(item => {
+      const rect = item.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < innerHeight;
+    });
+    initial.forEach(item => enter(item, false));
+  }
+  reduced.addEventListener('change', () => {
+    if (reduced.matches) for (const animation of active.values()) animation.cancel();
+  });
+  document.addEventListener('focusin', event => {
+    for (const [item, animation] of active) if (item.contains(event.target)) animation.finish();
+  });
+}
