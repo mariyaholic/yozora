@@ -7,11 +7,11 @@ Active open threads and latest handoff.
 
 ## Latest Handoff
 From→To: codex.impl → codex.tower
-Done: Added the Night Harbor website, opt-in music and activity preview, illustrated theme sleeves and Dev priority controls.
-Next: Review feat/night-harbor alongside feat/presence-preview.
-Files: site/index.html, site/night.css, site/harbor.js, site/site.js, WORKSTACK.md, LEARNINGS.md
-Verify: Chrome checked eight viewport widths, playback, sharing, four layouts, 22 captures, zoom and Dev priorities.
-Blockers: None. Release asset names checked against the workflow only.
+Done: Restored scroll motion and autoplay, centered both presence controls, highlighted the headphone logo and revised the copy.
+Next: Review the updated C snapshot on feat/night-harbor.
+Files: site/index.html, site/night.css, site/site.js, docs/site-voice.md, WORKSTACK.md, LEARNINGS.md
+Verify: Chrome checked eight widths, both scroll directions, reduced motion, layout changes, sharing, autoplay, first interaction and saved pause.
+Blockers: None. Browsers can require interaction before music starts.
 
 ## Presence preview handoff
 From→To: codex.impl → codex.tower

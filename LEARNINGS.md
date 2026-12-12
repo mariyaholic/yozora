@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Music on page entry
+
+- **Area:** design
+- **Problem cluster:** Playback after a browser declines autoplay
+- **Root cause:** Chrome can require a gesture before playing audible media.
+- **Rationale:** Retry playback on interaction while keeping the play button independent. Honor the existing mute preference.
+- **Predicted vs observed:** Chrome started immediately when permitted and waited for interaction under the gesture policy. A manual pause persisted across reloads.
+- **Provenance:** Desktop and mobile website checks on feat/night-harbor.
+
 ### Reduced motion and SVG placement
 
 - **Area:** design

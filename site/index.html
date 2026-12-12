@@ -16,6 +16,9 @@
 <meta property="og:image" content="img/yozora-256.png">
 <link rel="icon" href="img/yozora-256.png">
 <link rel="stylesheet" href="night.css">
+<style>
+  :focus-visible { outline:3px solid #a4dcff; outline-offset:4px }
+</style>
 <script defer src="harbor.js"></script>
 <script defer src="site.js"></script>
 </head>
@@ -26,7 +29,7 @@
     <div class="moon" aria-hidden="true"></div>
     <div id="harbor" aria-hidden="true"></div>
     <nav class="wrap" aria-label="Sections">
-      <a class="mark" href="#top" aria-label="Yozora"><img src="img/mark.svg" alt="" width="32" height="32"><span lang="ja">夜空</span></a>
+      <a class="mark" href="#top" aria-label="Yozora"><img src="img/yozora-256.png" alt="" width="52" height="52"><span lang="ja">夜空</span></a>
       <a href="#features">Features</a>
       <a href="#themes">Themes</a>
       <a href="#dev">Yozora Dev</a>
@@ -34,7 +37,7 @@
     </nav>
     <header class="wrap">
       <h1>Yozora</h1>
-      <p>Share the music you play on Windows<br>on your Discord profile.</p>
+      <p>Shows the music you play on Windows<br>on your Discord profile</p>
     </header>
   </div>
 
@@ -51,7 +54,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9Z"/></svg>
         </button>
       </div>
-      <audio id="music" preload="metadata" src="audio/korobeiniki-citypop.mp3" loop></audio>
+      <audio id="music" preload="auto" src="audio/korobeiniki-citypop.mp3" loop></audio>
       <div class="seek">
         <span id="elapsed">0:00</span>
         <input aria-label="Seek music" type="range" id="seek" min="0" max="100" value="0" disabled>
@@ -81,22 +84,26 @@
   <section class="wrap" id="features">
     <div>
       <h2>Discord Rich Presence</h2>
-      <p>Try the sample player above. Pause sharing to hide the track while the music keeps playing. This preview stays in your browser.</p>
+      <p>Pause sharing to hide the track while the music keeps playing. Only you can see this preview.</p>
       <a href="https://github.com/mariyaholic/yozora">Source on GitHub ↗</a>
     </div>
     <div class="notes">
       <details open>
-        <summary>Supported players</summary>
-        <p>Yozora detects Spotify, Apple Music, YouTube Music, browsers and local players such as VLC and foobar2000. You choose which active player takes priority.</p>
-        <p>Enable YouTube or Twitch to share a thumbnail or a live stream preview.</p>
+        <summary>Your players</summary>
+        <p>Yozora works with Spotify, Apple Music, YouTube Music, browsers and local players like VLC and foobar2000. You choose which player comes first.</p>
+        <p>Turn on YouTube or Twitch to show a video thumbnail or a live stream preview</p>
       </details>
       <details>
-        <summary>Card layouts and privacy</summary>
-        <p>Choose Default, Compact, Album or Detailed and edit each line. Exclude songs by artist or title, or pause sharing for an hour.</p>
+        <summary>Shape the card</summary>
+        <p>Start with Default, Compact, Album or Detailed, then edit each line</p>
+      </details>
+      <details>
+        <summary>Keep a track off your profile</summary>
+        <p>Hide songs by artist or title, or pause sharing for an hour</p>
       </details>
       <details>
         <summary>Memory and updates</summary>
-        <p>Yozora runs in the notification area. The developer has measured memory use as low as 10 MB. It checks for updates daily and asks before installing.</p>
+        <p>Yozora sits in the notification area and can use as little as 10 MB of RAM. It checks for updates about once a day and asks before installing.</p>
       </details>
     </div>
   </section>
@@ -105,7 +112,7 @@
     <div class="wrap gallery">
       <div>
         <h2 id="themes-title">Eleven themes</h2>
-        <p>Pick a sleeve to preview the control panel.</p>
+        <p>Choose a sleeve to see the control panel in English or Japanese</p>
         <div class="tuner" role="group" aria-label="Theme">
           <button type="button" data-theme="yozora" aria-pressed="true">Night sky</button>
           <button type="button" data-theme="uika" aria-pressed="false">Uika</button>
@@ -124,8 +131,8 @@
         <figcaption>
           <strong id="shot-name" aria-live="polite">Night sky</strong>
           <div class="switch" role="group" aria-label="Screenshot language">
-            <button data-lang="en" aria-pressed="true">English</button>
-            <button data-lang="ja" aria-pressed="false" lang="ja">日本語</button>
+            <button type="button" data-lang="en" aria-pressed="true">English</button>
+            <button type="button" data-lang="ja" aria-pressed="false" lang="ja">日本語</button>
           </div>
         </figcaption>
         <button id="zoom" aria-label="Enlarge theme screenshot" aria-haspopup="dialog">
@@ -146,13 +153,14 @@
         </div>
       </div>
       <div class="switch" role="group" aria-label="Sample activity priority">
-        <button aria-pressed="true">Coding first</button>
-        <button aria-pressed="false">Music first</button>
+        <button type="button" aria-pressed="true">Coding first</button>
+        <button type="button" aria-pressed="false">Music first</button>
       </div>
     </div>
     <div>
       <h2>Yozora Dev</h2>
-      <p>Show the coding tool you use, its current task, the model and elapsed time. Choose whether music or coding takes priority.</p>
+      <p>Yozora Dev shows which AI tool you’re using, what it’s doing, the model and how long your session has run.</p>
+      <p>You choose whether music or coding comes first</p>
       <details><summary>Supported coding tools</summary><ul class="agents" aria-label="Coding tools it detects">
         <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>opencode</li><li>Cline</li><li>Antigravity</li>
         <li>Command Code</li><li>WorkBuddy</li><li>MiMo Code</li><li>Hermes</li><li>Freebuff</li><li class="more">Apps you add</li>
@@ -163,25 +171,25 @@
 
   <section id="get" aria-labelledby="get-title">
     <div class="wrap">
-      <div class="label">Windows 10 and 11 · Free</div>
+      <div class="label">Free for Windows 10 and 11</div>
       <h2 id="get-title">Download Yozora</h2>
       <div class="actions">
         <a class="btn primary" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Setup.exe">Download for Windows</a>
         <a class="btn" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora.exe">Portable .exe</a>
         <a class="btn" href="https://github.com/mariyaholic/yozora/releases/latest/download/Yozora-Dev.exe">Yozora Dev .exe</a>
       </div>
-      <p>Open <code>Yozora-Setup.exe</code> to install for your account, or choose portable to run directly. Windows may warn you because the builds are unsigned.</p>
-      <p>Open Discord and play a song. In Yozora’s control panel, check that Discord connects and the track appears.</p>
+      <p>Run <code>Yozora-Setup.exe</code> to install for your account, or use the portable version without installing. Windows may warn you because the builds are unsigned.</p>
+      <p>Open Discord and play a song, then check your profile for the track</p>
       <a href="https://github.com/mariyaholic/yozora/releases">Release notes and older versions ↗</a>
     </div>
   </section>
 </main>
 <footer class="wrap">
-  <p>Yozora and the city-pop arrangement of Korobeiniki by <a href="https://github.com/mariyaholic">Maria</a>.</p>
+  <p>Yozora and the city-pop arrangement of Korobeiniki by <a href="https://github.com/mariyaholic">Maria</a></p>
   <p>Yozora is MIT-licensed. It is not affiliated with Discord, Spotify, Apple, Google or Twitch. Outfit and Inter use the SIL Open Font License.</p>
 </footer>
 <dialog id="viewer" aria-labelledby="view-title">
-  <form method="dialog"><strong id="view-title"></strong><button type="button" id="actual" class="btn">Zoom</button><button class="btn">Close</button></form>
+  <form method="dialog"><strong id="view-title"></strong><button type="button" id="actual" class="btn">Zoom</button><button type="submit" class="btn">Close</button></form>
   <img alt="">
 </dialog>
 </body>
