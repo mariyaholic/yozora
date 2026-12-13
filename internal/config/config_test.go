@@ -38,7 +38,7 @@ func TestDefaultsMigrationHiddenAndReload(t *testing.T) {
 		m    map[string]string
 		pick func(*Config) string
 	}{
-		{"theme", map[string]string{"": DefaultTheme, "neon": DefaultTheme, " Ava ": "ava", "residual": "astra", "residual-light": "astra-light", "mariyaholic-98": "mariyaholic-98"}, func(c *Config) string { return c.UI.Theme }},
+		{"theme", map[string]string{"": DefaultTheme, "neon": DefaultTheme, " Ava ": "ava", "residual": "astra", "residual-light": "astra-light", "mariyaholic-98": "mariyaholic-98", " Harbor-98 ": "harbor-98"}, func(c *Config) string { return c.UI.Theme }},
 		{"motion", map[string]string{"": DefaultMotion, " Reduced ": "reduced", "full": "full", "slow": DefaultMotion}, func(c *Config) string { return c.UI.Motion }},
 		{"language", map[string]string{"": DefaultLanguage, " JA ": "ja", "en": "en", "fr": DefaultLanguage}, func(c *Config) string { return c.UI.Language }},
 	} {
