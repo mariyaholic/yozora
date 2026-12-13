@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<!--
+  Yozora social preview, 1200 x 630. Source for site/img/og.png.
+
+  Render from the repository root, then screenshot at 1200x630:
+    python -m http.server 8124 --bind 127.0.0.1 --directory <repo root>
+    open http://127.0.0.1:8124/docs/social/og.html and capture the viewport
+
+  Colours and geometry come from site/night.css; the harbor is site/harbor.js, the same
+  scene the homepage draws. Type is set from the site's own Outfit and Inter files, so the
+  wording can change without new artwork.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Yozora social preview</title>
+<style>
+  @font-face { font-family:Outfit; src:url(/site/fonts/outfit.woff2); font-weight:100 900 }
+  @font-face { font-family:Inter; src:url(/site/fonts/inter.woff2); font-weight:100 900 }
+  * { box-sizing:border-box }
+  html, body { margin:0; width:1200px; height:630px; overflow:hidden; background:#0a1226 }
+  .scene {
+    position:relative; width:1200px; height:630px; overflow:hidden; isolation:isolate;
+    background:linear-gradient(#070e25,#1b2c59 32%,#595790 54%,#cc7898 70%,#ffbc92 82%)
+  }
+  #harbor { position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none }
+  #harbor .stars { position:absolute; inset:0; width:100%; height:100% }
+  #harbor .coast { position:absolute; bottom:-1px; left:0; width:100%; height:56% }
+
+  .moon {
+    position:absolute; z-index:1; width:118px; aspect-ratio:1; left:79%; top:82px;
+    border-radius:50%; box-shadow:inset 2.4em -1.7em 0 -.25em #ffdf9e;
+    transform:translateX(-50%) rotate(-12deg); filter:drop-shadow(0 0 36px #ffd37777);
+    font-size:12px
+  }
+  .moon::before {
+    content:"✦"; position:absolute; left:56%; top:18%; color:#ffd892;
+    font-size:3.5em; line-height:1
+  }
+
+  .head { position:absolute; z-index:2; left:70px; top:74px; width:580px }
+  .label {
+    margin:0 0 16px; color:#ffd892; font:13px/1.3 Consolas,monospace;
+    letter-spacing:.12em; text-transform:uppercase
+  }
+  h1 {
+    margin:0 0 24px -7px; color:#fff2de; font-family:Outfit,sans-serif;
+    font-weight:420; font-size:126px; line-height:.9; letter-spacing:-.075em
+  }
+  .tag { margin:0; color:#fff2de; font:25px/1.42 Inter,sans-serif; max-width:470px }
+  .stat {
+    margin:16px 0 0; color:#ffd892; font:13px/1.4 Consolas,monospace;
+    letter-spacing:.06em; opacity:.9
+  }
+
+  .card {
+    position:absolute; z-index:2; right:58px; top:296px; width:512px; padding:22px 24px 20px;
+    border:2px solid #e0b758; border-radius:20px; background:#101833;
+    box-shadow:0 26px 60px #050a1a99
+  }
+  .row { display:flex; align-items:center; gap:22px }
+  .art {
+    width:104px; height:104px; flex:none; border-radius:10px; overflow:hidden;
+    box-shadow:0 0 0 1px #ffffff1f
+  }
+  .art img { display:block; width:100%; height:100%; object-fit:cover }
+  .meta { min-width:0 }
+  .title {
+    margin:0; color:#fff2de; font-family:Outfit,sans-serif; font-weight:600;
+    font-size:33px; line-height:1.15; letter-spacing:-.02em
+  }
+  .artist { margin:6px 0 0; color:#c8cce1; font:19px/1.3 Inter,sans-serif }
+  .bar {
+    height:6px; margin:18px 0 8px; border-radius:99px; background:#1c2a4d; overflow:hidden
+  }
+  .bar i { display:block; height:100%; width:34%; border-radius:99px; background:#ffd892 }
+  .times {
+    display:flex; justify-content:space-between; color:#c8cce1;
+    font:14px/1 Consolas,monospace; font-variant-numeric:tabular-nums
+  }
+  .times b { color:#ffd892; font-weight:400 }
+
+  .scrim {
+    position:absolute; z-index:1; left:0; right:0; bottom:0; height:120px; pointer-events:none;
+    background:linear-gradient(transparent,#050a1ab3)
+  }
+  .foot {
+    position:absolute; z-index:2; left:70px; bottom:26px; margin:0;
+    color:#c8cce1; font:14px/1.4 Inter,sans-serif; opacity:.85;
+    text-shadow:0 1px 8px #050a1a
+  }
+  .foot span { color:#ffd892 }
+</style>
+</head>
+<body>
+<div class="scene">
+  <div class="moon"></div>
+  <div id="harbor" aria-hidden="true"></div>
+
+  <div class="head">
+    <p class="label">Discord Rich Presence</p>
+    <h1>Yozora</h1>
+    <p class="tag">Shows the music you play on Windows on your Discord profile</p>
+    <p class="stat">&lt;1% CPU use &middot; ~30 mb RAM</p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="art"><img src="/site/img/after-hours.svg" alt=""></div>
+      <div class="meta">
+        <p class="title">Night Walk</p>
+        <p class="artist">Mira &mdash; After Hours</p>
+      </div>
+    </div>
+    <div class="bar"><i></i></div>
+    <div class="times"><b>0:47</b><span>2:14</span></div>
+  </div>
+
+  <p class="foot">Free for Windows 10 and 11 &nbsp;<span>mariyaholic.github.io/yozora</span></p>
+  <div class="scrim"></div>
+</div>
+<script src="/site/harbor.js"></script>
+</body>
+</html>
