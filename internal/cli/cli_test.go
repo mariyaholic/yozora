@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -32,14 +34,16 @@ import (
 const fixtureDashboardToken = "0123456789abcdef0123456789abcdef"
 
 type fakePanelView struct {
-	hwnd   unsafe.Pointer
-	closed int
-	run    func()
+	hwnd      unsafe.Pointer
+	closed    int
+	suspended []bool
+	run       func()
 }
 
 func (v *fakePanelView) Navigate(string)        {}
 func (v *fakePanelView) Window() unsafe.Pointer { return v.hwnd }
 func (v *fakePanelView) Run()                   { v.run() }
+func (v *fakePanelView) setSuspended(s bool)    { v.suspended = append(v.suspended, s) }
 func (v *fakePanelView) teardown()              { v.closed++ }
 
 func testPanelHWND(t *testing.T) unsafe.Pointer {
@@ -249,5 +253,52 @@ func TestPanelLifecycleWatchAndClaim(t *testing.T) {
 		browser interface{ Embed(uintptr) bool }
 	}{br}); !ok || got != br {
 		t.Fatal("chromiumFromView failed")
+	}
+}
+
+func TestWebViewEnvAndSuspendLifecycle(t *testing.T) {
+	args := webviewBrowserArgs()
+	for _, flag := range []string{"--disable-gpu", "--disable-gpu-compositing", "--disable-software-rasterizer", "--renderer-process-limit=1"} {
+		if !strings.Contains(args, flag) {
+			t.Fatalf("webviewBrowserArgs missing %s: %q", flag, args)
+		}
+	}
+
+	t.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+	configureWebViewEnv()
+	if got := os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"); got != args {
+		t.Fatalf("configureWebViewEnv() = %q, want %q", got, args)
+	}
+
+	t.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--custom-flag")
+	configureWebViewEnv()
+	if got := os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"); got != "--custom-flag" {
+		t.Fatalf("configureWebViewEnv() overwrote existing value: %q", got)
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := &panelSession{dataDir: t.TempDir()}
+	var view *fakePanelView
+	ok := runPanelLifecycle(a, "about:blank", func() panelView {
+		v := &fakePanelView{hwnd: testPanelHWND(t)}
+		view = v
+		v.run = func() {
+			hwnd := uintptr(v.hwnd)
+			send := u32DLL.NewProc("SendMessageW")
+			send.Call(hwnd, wmSize, sizeMinimized, 0)
+			send.Call(hwnd, wmSize, sizeRestored, 0)
+			send.Call(hwnd, wmShowWindow, 0, 0)
+			send.Call(hwnd, wmShowWindow, 1, 0)
+			send.Call(hwnd, 0x0010, 0, 0)
+		}
+		return v
+	})
+	if !ok || view.closed != 1 {
+		t.Fatalf("suspend lifecycle failed: ok=%v closed=%d", ok, view.closed)
+	}
+	want := []bool{true, false, true, false}
+	if !reflect.DeepEqual(view.suspended, want) {
+		t.Fatalf("suspended sequence = %v, want %v", view.suspended, want)
 	}
 }

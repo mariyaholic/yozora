@@ -27,6 +27,7 @@ import (
 
 	webview "github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/pkg/edge"
+	"golang.org/x/sys/windows"
 
 	"uika-resonance/internal/config"
 	"uika-resonance/internal/player"
@@ -50,7 +51,31 @@ const (
 	dashboardLaunchTimeout = 25 * time.Second
 	trayPanelWait          = 3 * time.Second
 	panelHandoffWait       = 2 * time.Second
+	wmSize                 = 0x0005
+	wmShowWindow           = 0x0018
+	sizeRestored           = 0
+	sizeMinimized          = 1
+	sizeMaximized          = 2
+	webViewSlotRelease     = 2
+	webViewSlotTrySuspend  = 68
+	webViewSlotResume      = 69
+	webViewCtrlSlotClose   = 24
 )
+
+var (
+	iidIUnknown          = [16]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
+	iidTrySuspendHandler = [16]byte{0xA7, 0x06, 0xF2, 0x00, 0x17, 0x9D, 0x05, 0x46, 0x91, 0xF6, 0x4E, 0x8E, 0x4D, 0xE1, 0x92, 0xE3}
+)
+
+func webviewBrowserArgs() string {
+	return "--disable-gpu --disable-gpu-compositing --disable-software-rasterizer --in-process-gpu --disable-background-networking --disable-component-update --disable-sync --disable-extensions --disable-default-apps --no-first-run --disable-breakpad --disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication --renderer-process-limit=1 --js-flags=--max-old-space-size=32"
+}
+
+func configureWebViewEnv() {
+	if strings.TrimSpace(os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) == "" {
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webviewBrowserArgs())
+	}
+}
 
 var (
 	u32DLL                 = syscall.NewLazyDLL("user32.dll")
@@ -58,6 +83,7 @@ var (
 	procCreateWindowExW    = u32DLL.NewProc("CreateWindowExW")
 	procIsPanelWindow      = u32DLL.NewProc("IsWindow")
 	procDestroyPanelWindow = u32DLL.NewProc("DestroyWindow")
+	procEmptyWorkingSet    = k32DLL.NewProc("K32EmptyWorkingSet")
 )
 
 type dashboardEndpoint struct {
@@ -355,6 +381,7 @@ func openDashboardWindow(ep dashboardEndpoint, dataDir string) (ok bool) {
 			ok = false
 		}
 	}()
+	configureWebViewEnv()
 	width, height := scaledWindowSize()
 	session := &panelSession{dataDir: dataDir}
 	session.initEntry()
@@ -456,6 +483,30 @@ func panelWindowProc(hwnd, msg, wp, lp uintptr) uintptr {
 		if view != nil {
 			view.teardown()
 		}
+	} else if hook.actions != nil && (msg == wmSize || msg == wmShowWindow) {
+		var suspend *bool
+		if msg == wmSize {
+			switch wp {
+			case sizeMinimized:
+				v := true
+				suspend = &v
+			case sizeRestored, sizeMaximized:
+				v := false
+				suspend = &v
+			}
+		} else {
+			v := wp == 0
+			suspend = &v
+		}
+		if suspend != nil {
+			a := hook.actions
+			a.mu.Lock()
+			view := a.panel
+			a.mu.Unlock()
+			if view != nil {
+				view.setSuspended(*suspend)
+			}
+		}
 	}
 	r, _, _ := u32DLL.NewProc("CallWindowProcW").Call(hook.original, hwnd, msg, wp, lp)
 	if msg == 0x0082 {
@@ -477,13 +528,99 @@ type panelView interface {
 	Navigate(string)
 	Run()
 	Window() unsafe.Pointer
+	setSuspended(bool)
 	teardown()
 }
 
 type nativePanelView struct {
 	webview.WebView
-	dataDir string
-	closed  bool
+	dataDir   string
+	closed    bool
+	suspended bool
+}
+
+type comTrySuspendVtbl struct {
+	QueryInterface uintptr
+	AddRef         uintptr
+	Release        uintptr
+	Invoke         uintptr
+}
+
+type comTrySuspendHandler struct {
+	vtbl *comTrySuspendVtbl
+}
+
+var (
+	panelSuspended atomic.Bool
+	trySuspendVtbl = comTrySuspendVtbl{
+		QueryInterface: syscall.NewCallback(func(this, refiid, object uintptr) uintptr {
+			if object == 0 {
+				return 0x80004003 // E_POINTER
+			}
+			if refiid != 0 {
+				iid := *(*[16]byte)(unsafe.Pointer(refiid))
+				if iid == iidIUnknown || iid == iidTrySuspendHandler {
+					*(*uintptr)(unsafe.Pointer(object)) = this
+					return 0
+				}
+			}
+			*(*uintptr)(unsafe.Pointer(object)) = 0
+			return 0x80004002 // E_NOINTERFACE
+		}),
+		AddRef:  syscall.NewCallback(func(this uintptr) uintptr { return 1 }),
+		Release: syscall.NewCallback(func(this uintptr) uintptr { return 1 }),
+		Invoke: syscall.NewCallback(func(this, hr, isSuccessful uintptr) uintptr {
+			if panelSuspended.Load() {
+				trimPanelProcessTree()
+			}
+			return 0
+		}),
+	}
+	trySuspendHandlerObj = comTrySuspendHandler{vtbl: &trySuspendVtbl}
+)
+
+func trimPanelProcessTree() {
+	if err := procEmptyWorkingSet.Find(); err != nil {
+		return
+	}
+	root := uint32(os.Getpid())
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		if h, err := windows.GetCurrentProcess(); err == nil {
+			procEmptyWorkingSet.Call(uintptr(h))
+		}
+		return
+	}
+	defer windows.CloseHandle(snap)
+
+	children := make(map[uint32][]uint32)
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	if err := windows.Process32First(snap, &entry); err == nil {
+		for {
+			children[entry.ParentProcessID] = append(children[entry.ParentProcessID], entry.ProcessID)
+			if err := windows.Process32Next(snap, &entry); err != nil {
+				break
+			}
+		}
+	}
+
+	seen := map[uint32]bool{root: true}
+	queue := []uint32{root}
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid); err == nil {
+			procEmptyWorkingSet.Call(uintptr(h))
+			_ = windows.CloseHandle(h)
+		}
+		for _, ch := range children[pid] {
+			if !seen[ch] {
+				seen[ch] = true
+				queue = append(queue, ch)
+			}
+		}
+	}
 }
 
 func chromiumFromView(view any) (*edge.Chromium, bool) {
@@ -499,10 +636,50 @@ func chromiumFromView(view any) (*edge.Chromium, bool) {
 }
 
 func callPanelCOM(object unsafe.Pointer, slot int) uintptr {
+	return callPanelCOMArgs(object, slot)
+}
+
+func callPanelCOMArgs(object unsafe.Pointer, slot int, args ...uintptr) uintptr {
 	table := *(*unsafe.Pointer)(object)
 	method := *(*uintptr)(unsafe.Add(table, uintptr(slot)*unsafe.Sizeof(uintptr(0))))
-	r, _, _ := syscall.SyscallN(method, uintptr(object))
+	callArgs := make([]uintptr, 0, 1+len(args))
+	callArgs = append(callArgs, uintptr(object))
+	callArgs = append(callArgs, args...)
+	r, _, _ := syscall.SyscallN(method, callArgs...)
 	return r
+}
+
+func (v *nativePanelView) setSuspended(suspend bool) {
+	if v.closed || v.suspended == suspend {
+		return
+	}
+	browser, ok := chromiumFromView(v.WebView)
+	if !ok {
+		return
+	}
+	if suspend {
+		panelSuspended.Store(true)
+		if c := browser.GetController(); c != nil {
+			_ = browser.Hide()
+		}
+		if wv3 := browser.GetICoreWebView2_3(); wv3 != nil {
+			callPanelCOMArgs(unsafe.Pointer(wv3), webViewSlotTrySuspend, uintptr(unsafe.Pointer(&trySuspendHandlerObj)))
+			callPanelCOM(unsafe.Pointer(wv3), webViewSlotRelease)
+		}
+		v.suspended = true
+		trimPanelProcessTree()
+	} else {
+		panelSuspended.Store(false)
+		if wv3 := browser.GetICoreWebView2_3(); wv3 != nil {
+			callPanelCOMArgs(unsafe.Pointer(wv3), webViewSlotResume)
+			callPanelCOM(unsafe.Pointer(wv3), webViewSlotRelease)
+		}
+		if c := browser.GetController(); c != nil {
+			_ = browser.Show()
+		}
+		v.suspended = false
+	}
+	runtime.KeepAlive(browser)
 }
 
 func (v *nativePanelView) teardown() {
@@ -516,13 +693,13 @@ func (v *nativePanelView) teardown() {
 		return
 	}
 	if c := browser.GetController(); c != nil {
-		if hr := callPanelCOM(unsafe.Pointer(c), 24); int32(hr) < 0 {
+		if hr := callPanelCOM(unsafe.Pointer(c), webViewCtrlSlotClose); int32(hr) < 0 {
 			launcherLog(v.dataDir, fmt.Sprintf("webview Close: HRESULT %#x", hr))
 		}
-		callPanelCOM(unsafe.Pointer(c), 2)
+		callPanelCOM(unsafe.Pointer(c), webViewSlotRelease)
 	}
 	if env := browser.Environment(); env != nil {
-		callPanelCOM(unsafe.Pointer(env), 2)
+		callPanelCOM(unsafe.Pointer(env), webViewSlotRelease)
 	}
 	runtime.KeepAlive(browser)
 }

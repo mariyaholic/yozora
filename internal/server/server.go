@@ -37,6 +37,8 @@ import (
 //go:embed ui.html
 var uiHTML string
 
+var uiTemplate = template.Must(template.New("ui").Parse(uiHTML))
+
 //go:embed fonts/*.woff2
 var fontFiles embed.FS
 
@@ -272,10 +274,16 @@ func Handler(d Deps) http.Handler {
 		serveStaticAsset(w, r, "font/woff2", b)
 	})
 	mux.HandleFunc("/assets/bay.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.BaySVG) })
-	mux.HandleFunc("/assets/harbor-98.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.Harbor98SVG) })
+	mux.HandleFunc("/assets/harbor-98.svg", func(w http.ResponseWriter, r *http.Request) {
+		serveStaticAsset(w, r, "image/svg+xml", assets.Harbor98SVG)
+	})
 	mux.HandleFunc("/assets/ferry.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.FerrySVG) })
-	mux.HandleFunc("/assets/bridge.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.BridgeSVG) })
-	mux.HandleFunc("/assets/worldlines.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.WorldlinesSVG) })
+	mux.HandleFunc("/assets/bridge.svg", func(w http.ResponseWriter, r *http.Request) {
+		serveStaticAsset(w, r, "image/svg+xml", assets.BridgeSVG)
+	})
+	mux.HandleFunc("/assets/worldlines.svg", func(w http.ResponseWriter, r *http.Request) {
+		serveStaticAsset(w, r, "image/svg+xml", assets.WorldlinesSVG)
+	})
 	mux.HandleFunc("/assets/yozora.png", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/png", assets.MascotPNG) })
 	RegisterDev(mux, d, auth)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -299,13 +307,8 @@ func Handler(d Deps) http.Handler {
 		nonce := base64.RawURLEncoding.EncodeToString(b)
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; img-src 'self' http: https:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
-		t, err := template.New("ui").Parse(uiHTML)
-		if err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
 		ui := d.Cfg.Get().UI
-		_ = t.Execute(w, map[string]any{
+		_ = uiTemplate.Execute(w, map[string]any{
 			"Token": d.Token, "App": d.DiscordApp, "Nonce": nonce, "Theme": ui.Theme, "Motion": ui.Motion,
 			"Language": ui.Language, "Lang": pageLang(ui.Language, r.Header.Get("Accept-Language")),
 			"Version": version.Version, "IsDev": IsDevBuild,
