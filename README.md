@@ -1,3 +1,5 @@
+<p align="center"><img src="site/img/banner.png" alt="Yozora at night on a harbor, with her Discord card showing Night Walk by Mira — After Hours" width="1280"></p>
+
 # Yozora
 
 _Made with love by [Maria](https://github.com/mariyaholic)._
