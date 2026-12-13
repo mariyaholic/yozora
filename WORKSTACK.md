@@ -3,31 +3,15 @@
 Active open threads and latest handoff.
 
 ## Open Threads
-- Keep PR #35 in draft until the owner resolves Ava and Kurisu. Mariyaharbor-98 is approved alongside Mariyaholic-98.
+- The owner approved the panel themes and website updates for PR #35.
 
 ## Latest Handoff
 From→To: codex.impl → codex.review
-Done: Added Mariyaharbor-98 with a moving ferry, reduced motion and the original Mariyaholic-98 option.
-Next: Review Ava and Kurisu in Desktop/Site-AB/controls/character-panels.html before updating the GitHub draft.
-Files: internal/server/ui.html, assets, internal/server/server.go, scripts/check-ui.cjs
+Done: Updated the panel, added Mariyaharbor-98 alongside Classic, refreshed 24 gallery captures and added a hide rule demo.
+Next: Verify the Windows release and Pages deployment after the squash merge.
+Files: internal/server, internal/config, assets, site, scripts/check-ui.cjs, scripts/capture-themes.cjs
 Verify: node scripts/check-ui.cjs
-Blockers: Ava and Kurisu await the owner. Both branches remain local.
-
-## Typewriter handoff
-From→To: codex.impl → codex.review
-Done: Bundled Courier Prime and Cutive Mono in the panel and retired both coding fonts.
-Next: Compare the typography in Desktop/Site-AB/controls/typewriters.html.
-Files: internal/server/ui.html, internal/server/fonts, scripts/check-ui.cjs
-Verify: node scripts/check-ui.cjs
-Blockers: None for typography. Keep PR #35 in draft.
-
-## Previous panel handoff
-From→To: codex.impl → codex.tower
-Done: Applied the eight approved panel designs with local fonts and English and Japanese source instructions.
-Next: Wait for decisions on the three remaining themes before merging.
-Files: internal/server/ui.html, internal/server/fonts, internal/server/server.go, assets, scripts/check-ui.cjs
-Verify: Chrome passed all seven panel checks including all eleven theme selections at 360 and 560 px.
-Blockers: The owner wants the PR kept open until all themes are resolved.
+Blockers: None.
 
 ## Harbor train handoff
 From→To: codex.impl → codex.tower

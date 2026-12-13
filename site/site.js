@@ -91,10 +91,12 @@ const sleeves = {
   yozora: ['#192753','#ffdf99','<path d="M67 14A35 35 0 1 0 96 65A35 35 0 0 1 67 14"/><path d="m86 21 4 11 11 4-11 4-4 11-4-11-11-4 11-4Z"/>'],
   uika: ['#621f47','#ffbd94', series(12,i=>`<path opacity=".6" transform="rotate(${i*30} 60 56)" d="M60 56Q31 0 60 15Q87 45 60 56"/>`)],
   pine: ['#133837','#9dd4ad',series(5,i=>`<path transform="translate(${i*21} ${14+(i%2)*22})" d="M17 0 0 36h7L-3 58h12L-4 82h42L25 58h10L25 36h9Z"/>`)],
-  kurisu: ['#602620','#ffb66b',series(6,i=>`<ellipse stroke="currentColor" fill="none" cx="60" cy="55" rx="46" ry="16" transform="rotate(${i*30} 60 55)"/>`)+'<circle cx="60" cy="55" r="7"/>'],
-  ava: ['#302569','#7bfae4',series(25,i=>`<path stroke="currentColor" fill="none" opacity="${1-i/26}" transform="translate(0 ${i*2})" d="M0 22Q26 67 54 27T120 31"/>`)],
+  kurisu: ['#f2e6ce','#98293c',series(10,i=>`<path opacity=".16" stroke="#684835" d="M0 ${i*10}h120M${i*13} 0v100"/>`)+
+    '<g fill="none" stroke="#684835" stroke-width="1.6"><path d="M0 19C40 19 8 88 55 67S89 21 120 19M0 86C32 86 36 13 62 18S90 84 120 84M0 48C26 45 30 34 60 34S98 53 120 48"/><path stroke="currentColor" stroke-width="3" d="M0 84Q18 84 25 51T61 34M61 68Q86 79 95 50T120 18"/><path stroke="currentColor" stroke-dasharray="3 2" d="M61 34v34"/></g><circle cx="61" cy="34" r="5"/><circle cx="61" cy="68" r="5"/>'],
+  ava: ['#13223d','#ffe09b','<path fill="#3878a4" d="M0 97Q51 61 120 72v28H0z"/><path stroke="#91deff" fill="none" d="M0 97Q51 61 120 72"/><path d="M57 15a28 28 0 1 0 27 36A24 24 0 0 1 57 15M68 14l4 11 11 4-11 4-4 12-4-12-11-4 11-4zM5 34h24v5H13zm9 9h15v5h-8zm101-9H91v5h16zm-9 9H91v5h8z"/>'],
   astra: ['#1d1a44','#bed9ff','<circle cx="60" cy="53" r="31"/><ellipse transform="rotate(-32 60 53)" fill="none" stroke="currentColor" stroke-width="5" cx="60" cy="53" rx="55" ry="9"/><path d="M26 76 96 31" stroke="#1d1a44" stroke-width="3"/>'],
   'mariyaholic-98': ['#29556a','#e0ede5',series(4,i=>`<rect x="${15+10*i}" y="${17+9*i}" width="58" height="42" stroke="#141f3d" stroke-width="2"/><rect x="${18+10*i}" y="${20+9*i}" width="52" height="7" fill="#4937a0"/>`)],
+  'harbor-98': ['#242459','#ffd08e','<g shape-rendering="crispEdges"><path fill="#805587" d="M0 32h120v36H0z"/><path fill="#f18a87" d="M0 48h120v21H0z"/><path d="M33 29h19v4h5v6h4v19H24V39h4v-6h5zM26 61h33v3H26zM31 68h23v2H31zM22 76h21v2H22zM39 82h11v2H39zM29 90h14v2H29z"/><path fill="#151636" d="M0 39h10v11h8v10h5v10H0zM61 67v-9h8V47h7v13h7v-7h3V40h3V26h2v14h3v13h3v9h7V44h9v-9h7v35H61z"/><path d="M89 25h2v2h-2zM71 51h2v3h-2zM107 48h4v2h-4zM75 80h19l-3 3H75zM79 76h9v3h-9zM25 14h2v2h-2zM72 19h2v2h-2z"/></g>'],
   sumimi: ['#f887aa','#ffe6cf','<path d="M60 93Q1 52 24 27Q42 10 60 32Q81 10 98 27Q121 54 60 93"/><circle cx="60" cy="55" r="12" fill="#f887aa"/>'],
   ledger: ['#f2deb8','#75472c',series(10,i=>`<path stroke="currentColor" d="M13 ${15+8*i}h94"/>`)+'<path stroke="#bd5841" stroke-width="2" d="M32 10v85m56 0V10"/>'],
   confluence: ['#27234c','#ed9871',series(11,i=>`<path fill="none" stroke="currentColor" transform="translate(${i*4} 0)" d="M-15 0Q98 43 20 76T20 120M106 0 32 40"/>`)],
@@ -110,11 +112,13 @@ function mark(group, active) {
 function updateImage() {
   mark(themes, theme);
   mark(languages, language);
-  el('shot-name').textContent = theme.textContent;
+  const name = theme.dataset.label;
+  el('shot-name').textContent = name;
   el('shot').src = `shots/${theme.dataset.theme}-${language.dataset.lang}.webp`;
-  el('shot').alt = theme.textContent + ' control panel, ' + language.textContent;
+  el('shot').alt = name + ' control panel, ' + language.textContent;
 }
 themes.forEach((b,i) => {
+  b.dataset.label = b.textContent.trim();
   const [bg,fg,art] = sleeves[b.dataset.theme];
   b.insertAdjacentHTML('afterbegin',`<svg aria-hidden="true" viewBox="0 0 120 120" fill="${fg}" style="color:${fg}">
     <rect width="120" height="120" fill="${bg}"/>${art}
@@ -133,7 +137,7 @@ const picture = viewer.querySelector('img');
 el('zoom').onclick = () => {
   picture.src = el('shot').src;
   picture.alt = el('shot').alt;
-  el('view-title').textContent = theme.textContent + ' · ' + language.textContent;
+  el('view-title').textContent = el('shot-name').textContent + ' · ' + language.textContent;
   picture.classList.remove('actual');
   el('actual').textContent = 'Zoom';
   viewer.showModal();
@@ -142,6 +146,48 @@ el('zoom').onclick = () => {
 el('actual').onclick = picture.onclick = () => {
   el('actual').textContent = picture.classList.toggle('actual') ? 'Fit' : 'Zoom';
 };
+
+// Match the literal pieces between asterisks in order, as in player.globMatch.
+const fold = value => value.trim().toLowerCase();
+function matchesRule(pattern, value) {
+  if (!pattern) return true;
+  const parts = pattern.split('*');
+  if (parts.length === 1) return pattern === value;
+  if (!value.startsWith(parts[0])) return false;
+  let start = parts[0].length;
+  for (const part of parts.slice(1, -1)) {
+    const index = value.indexOf(part, start);
+    if (index < 0) return false;
+    start = index + part.length;
+  }
+  return value.slice(start).endsWith(parts.at(-1));
+}
+const examples = [...document.querySelectorAll('.examples button')];
+const tracks = [...document.querySelectorAll('.songbook li')];
+const artistRule = el('rule-artist'), titleRule = el('rule-title');
+function previewRule() {
+  const artist = fold(artistRule.value), title = fold(titleRule.value);
+  const usable = /[^*\s]/.test(artist + title);
+  let visible = 0;
+  for (const row of tracks) {
+    const hidden = usable && matchesRule(artist, fold(row.querySelector('span').textContent))
+      && matchesRule(title, fold(row.querySelector('strong').textContent));
+    row.classList.toggle('withheld', hidden);
+    row.querySelector('b').textContent = hidden ? 'Hidden' : 'Visible';
+    if (!hidden) visible++;
+  }
+  mark(examples, examples.find(b => fold(b.dataset.artist) === artist && fold(b.dataset.title) === title));
+  el('rule-count').textContent = !usable && (artist || title)
+    ? 'Add a name or part of a title to the wildcard'
+    : `Friends would see ${visible} of ${tracks.length} tracks`;
+}
+for (const button of examples) button.onclick = () => {
+  artistRule.value = button.dataset.artist;
+  titleRule.value = button.dataset.title;
+  previewRule();
+};
+artistRule.oninput = titleRule.oninput = previewRule;
+previewRule();
 
 const priorities = [...document.querySelectorAll('.studio button')];
 const coding = el('session').innerHTML;
@@ -159,6 +205,7 @@ if ('IntersectionObserver' in window && Element.prototype.animate) {
     '.mark, header h1, header p, .moon',
     '#presence > div',
     '#features > div:first-child, .notes > div',
+    '#rules > div',
     '.gallery h2, .gallery p, .gallery figure',
     '.tuner button',
     '#dev > div',

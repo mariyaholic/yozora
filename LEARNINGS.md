@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Theme gallery captures
+
+- **Area:** design
+- **Problem cluster:** Gallery image resolution during zoom
+- **Root cause:** The browser capture returned 560 × 700 images with the initial device scale setting.
+- **Rationale:** Set the capture clip scale explicitly and decode each result before saving.
+- **Predicted vs observed:** All twelve themes in both languages produced 1120 × 1400 images. Chrome loaded every image and its localized label.
+- **Provenance:** scripts/capture-themes.cjs and site/shots.
+
 ### Ferry motion
 
 - **Area:** design
@@ -17,7 +26,7 @@
 - **Root cause:** Cutive Mono has lighter strokes than the previous face at 11 px.
 - **Rationale:** Increase small playback labels to 12 px and reinforce the strokes on Ledger and both Astra themes.
 - **Predicted vs observed:** Chrome loaded both typewriter fonts and the panel fit at 320 px in English and Japanese.
-- **Provenance:** scripts/check-ui.cjs and Desktop/Site-AB/controls/typewriters.html.
+- **Provenance:** scripts/check-ui.cjs and site/shots.
 
 ### Panel theme switching
 

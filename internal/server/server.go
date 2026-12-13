@@ -274,6 +274,8 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("/assets/bay.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.BaySVG) })
 	mux.HandleFunc("/assets/harbor-98.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.Harbor98SVG) })
 	mux.HandleFunc("/assets/ferry.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.FerrySVG) })
+	mux.HandleFunc("/assets/bridge.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.BridgeSVG) })
+	mux.HandleFunc("/assets/worldlines.svg", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/svg+xml", assets.WorldlinesSVG) })
 	mux.HandleFunc("/assets/yozora.png", func(w http.ResponseWriter, r *http.Request) { serveStaticAsset(w, r, "image/png", assets.MascotPNG) })
 	RegisterDev(mux, d, auth)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
