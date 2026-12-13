@@ -14,6 +14,8 @@ Examples from the original site include “Your players”, “Video too”, “
 |---|---|
 | Memory as low as 10 MB in the developer’s use | [Developer’s description](../README.md#yozora) |
 | Player priority, layouts, hour-long pause and update schedule | [Everyday use](../README.md#everyday-use) and [configuration](../internal/config/) |
-| Eleven themes with English and Japanese screenshots | [Site captures](../site/shots/) |
+| Twelve themes with English and Japanese screenshots | [Site captures](../site/shots/) |
 | Downloads, Windows warning and release assets | [Installation](../README.md#install) and [workflows](../.github/workflows/) |
 | Example track, coding session and duration | [Sample data](../site/index.html) |
+
+To refresh the gallery, run `node scripts/capture-themes.cjs` from the repository root with Playwright installed and `CHROMIUM_PATH` set to Chrome. The script checks the theme IDs against the embedded panel and writes a 1120 × 1400 WebP for each theme and language. It uses sample playback and local artwork.

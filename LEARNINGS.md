@@ -1,6 +1,42 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Theme gallery captures
+
+- **Area:** design
+- **Problem cluster:** Gallery image resolution during zoom
+- **Root cause:** The browser capture returned 560 × 700 images with the initial device scale setting.
+- **Rationale:** Set the capture clip scale explicitly and decode each result before saving.
+- **Predicted vs observed:** All twelve themes in both languages produced 1120 × 1400 images. Chrome loaded every image and its localized label.
+- **Provenance:** scripts/capture-themes.cjs and site/shots.
+
+### Ferry motion
+
+- **Area:** design
+- **Problem cluster:** The panel and system can request different motion settings.
+- **Root cause:** An animation embedded in a standalone SVG cannot read the panel's motion attribute.
+- **Rationale:** Draw the ferry and skyline in one grid row and animate the ferry's background position with the panel stylesheet.
+- **Predicted vs observed:** Chrome reported movement in normal mode and a stationary ferry with reduced motion. Classic kept its existing layout.
+- **Provenance:** scripts/check-ui.cjs, 2026-12-13.
+
+### Typewriter labels
+
+- **Area:** design
+- **Problem cluster:** Thin digits on a cream background
+- **Root cause:** Cutive Mono has lighter strokes than the previous face at 11 px.
+- **Rationale:** Increase small playback labels to 12 px and reinforce the strokes on Ledger and both Astra themes.
+- **Predicted vs observed:** Chrome loaded both typewriter fonts and the panel fit at 320 px in English and Japanese.
+- **Provenance:** scripts/check-ui.cjs and site/shots.
+
+### Panel theme switching
+
+- **Area:** design
+- **Problem cluster:** Browser checks could stall on the initial theme.
+- **Root cause:** The fixture starts on Night sky. Clicking the selected radio leaves the value unchanged, so the panel skips the save.
+- **Rationale:** Start on Uika and return to Night sky last so each selection exercises the save path.
+- **Predicted vs observed:** Each change should save once. Chrome reached all eleven selections and restored the original headings for all three classic themes.
+- **Provenance:** scripts/check-ui.cjs with the synthetic playing track at 360 and 560 px.
+
 ### Train motion during blocked playback
 
 - **Area:** design

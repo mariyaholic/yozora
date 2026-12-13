@@ -3,9 +3,17 @@
 Active open threads and latest handoff.
 
 ## Open Threads
-- (none open)
+- The owner approved the panel themes and website updates for PR #35.
 
 ## Latest Handoff
+From→To: codex.impl → codex.review
+Done: Updated the panel, added Mariyaharbor-98 alongside Classic, refreshed 24 gallery captures and added a hide rule demo.
+Next: Verify the Windows release and Pages deployment after the squash merge.
+Files: internal/server, internal/config, assets, site, scripts/check-ui.cjs, scripts/capture-themes.cjs
+Verify: node scripts/check-ui.cjs
+Blockers: None.
+
+## Harbor train handoff
 From→To: codex.impl → codex.tower
 Done: Decoupled the train from music playback and added an original cover to the sample Discord card.
 Next: Review the updated C snapshot on feat/night-harbor.

@@ -95,16 +95,44 @@
       <div><h3>Your players</h3><p>Choose which player comes first, from Spotify and Apple Music to browsers, VLC and foobar2000</p></div>
       <div><h3>Video too</h3><p>Show a YouTube thumbnail or a live preview of the Twitch stream you’re watching</p></div>
       <div><h3>Shape the card</h3><p>Start with Default, Compact, Album or Detailed, then edit each line</p></div>
-      <div><h3>Private listening</h3><p>Hide songs by artist or title, or pause sharing for an hour</p></div>
+      <div><h3>Private listening</h3><p><a href="#rules">Try a hide rule</a> or pause sharing from the tray for an hour or until you resume</p></div>
       <div><h3>Memory use</h3><p>Yozora sits in the notification area and can use as little as 10 MB of RAM</p></div>
       <div><h3>Updates</h3><p>Yozora checks about once a day and asks before installing</p></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="rules" aria-labelledby="rules-title">
+    <div>
+      <h2 id="rules-title">Songs to keep private</h2>
+      <p>In Yozora, you can hide a track from Recent or set a rule for future plays. Enter both artist and title to hide just one version of a song.</p>
+      <p>Try a rule on these sample tracks. Use <code>*</code> to match any text. Only you can see this preview.</p>
+      <div class="examples" role="group" aria-label="Sample hide rules">
+        <button type="button" data-artist="Maria" data-title="Korobeiniki">One version</button>
+        <button type="button" data-artist="" data-title="Korobeiniki">Same title</button>
+        <button type="button" data-artist="" data-title="*Live*">Live tracks</button>
+        <button type="button" data-artist="" data-title="">Clear</button>
+      </div>
+      <div class="fields">
+        <label>Artist<input id="rule-artist" value="Maria" autocomplete="off" maxlength="256"></label>
+        <label>Title<input id="rule-title" value="Korobeiniki" autocomplete="off" maxlength="256"></label>
+      </div>
+    </div>
+    <div class="songbook">
+      <h3>Sample listening history</h3>
+      <ul>
+        <li><div><strong>Korobeiniki</strong><span>Maria</span></div><b>Hidden</b></li>
+        <li><div><strong>Korobeiniki</strong><span>Harbor Trio</span></div><b>Visible</b></li>
+        <li><div><strong>Korobeiniki (Live)</strong><span>Maria</span></div><b>Visible</b></li>
+        <li><div><strong>Night Walk (Live)</strong><span>Harbor Trio</span></div><b>Visible</b></li>
+      </ul>
+      <div id="rule-count" role="status">Friends would see 3 of 4 tracks</div>
     </div>
   </section>
 
   <section id="themes" aria-labelledby="themes-title">
     <div class="wrap gallery">
       <div>
-        <h2 id="themes-title">Eleven themes</h2>
+        <h2 id="themes-title">Twelve themes</h2>
         <p>Choose a sleeve to see the control panel in English or Japanese</p>
         <div class="tuner" role="group" aria-label="Theme">
           <button type="button" data-theme="yozora" aria-pressed="true">Night sky</button>
@@ -114,6 +142,7 @@
           <button type="button" data-theme="ava" aria-pressed="false">Ava</button>
           <button type="button" data-theme="astra" aria-pressed="false">Astra</button>
           <button type="button" data-theme="mariyaholic-98" aria-pressed="false">Mariyaholic-98</button>
+          <button type="button" data-theme="harbor-98" aria-pressed="false">Mariyaharbor-98</button>
           <button type="button" data-theme="sumimi" aria-pressed="false">Sumimi</button>
           <button type="button" data-theme="ledger" aria-pressed="false">Ledger</button>
           <button type="button" data-theme="confluence" aria-pressed="false">Confluence</button>

@@ -43,6 +43,9 @@ const server = http.createServer(async (req, res) => {
   } else if (/^\/fonts\/[a-z0-9-]+\.woff2$/.test(p) && fs.existsSync(path.join(root, 'internal/server', p))) {
     res.writeHead(200, { 'Content-Type': 'font/woff2' });
     res.end(fs.readFileSync(path.join(root, 'internal/server', p)));
+  } else if (['/assets/bay.svg', '/assets/harbor-98.svg', '/assets/ferry.svg', '/assets/bridge.svg', '/assets/worldlines.svg'].includes(p)) {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+    res.end(fs.readFileSync(path.join(root, p)));
   } else if (p === '/assets/yozora.png') {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     res.end(fs.readFileSync(path.join(root, 'assets/yozora-256.png')));
@@ -88,7 +91,8 @@ const server = http.createServer(async (req, res) => {
   } else { res.writeHead(404); res.end(); }
 });
 
-(async () => {
+module.exports = server;
+if (require.main === module) (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, headless: true, args: ['--no-sandbox'] });
@@ -119,6 +123,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('#tutorial-counter').textContent(), '2 / 4');
     await page.locator('#tutorial-back').click();
     assert.equal(await page.locator('#tutorial-counter').textContent(), '1 / 4');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tutorial-next');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('tutorial-modal').hidden);
     assert.equal(await page.evaluate(() => localStorage.getItem('yozora.tutorial.done')), 'true');
@@ -152,15 +157,86 @@ const server = http.createServer(async (req, res) => {
     await page.waitForFunction(() => document.getElementById('source-save').disabled);
     check('source toggles, dependency hint, and save');
 
-    // 4. All 11 themes + EN/JA i18n
-    for (const th of ['yozora', 'uika', 'pine', 'kurisu', 'ava', 'astra', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light']) {
+    // 4. All themes + EN/JA i18n
+    // Return to the initial selection last so each click fires a change event.
+    for (const th of ['uika', 'pine', 'kurisu', 'ava', 'astra', 'harbor-98', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light', 'yozora']) {
       await choose(page, 'theme', th, 'saved');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), th);
+      const classic = th === 'mariyaholic-98';
+      assert.equal(await page.locator('.preview-label .eyebrow').isVisible(), classic, th);
+      assert.equal(await page.locator('#source-fields legend').textContent() === 'Sources & priority', classic, th);
+      assert.equal(await page.locator('#hide-open').isVisible(), true, th);
+      const typewriter = ['astra', 'astra-light', 'ledger'].includes(th) ? 'Cutive Mono'
+        : ['uika', 'kurisu'].includes(th) ? 'Courier Prime' : null;
+      if (typewriter) {
+        const face = await page.locator('#el').evaluate(async el => {
+          await document.fonts.ready;
+          const family = getComputedStyle(el).fontFamily.split(',')[0].replaceAll('"', '');
+          return [...document.fonts].some(f => f.family === family && f.status === 'loaded') ? family : null;
+        });
+        assert.equal(face, typewriter, th);
+      }
+      if (th === 'harbor-98' || classic) {
+        const backdrop = await page.locator('#preview .card').evaluate(el => getComputedStyle(el, '::after').backgroundImage);
+        assert.equal(backdrop.includes('/assets/harbor-98.svg'), !classic, th);
+        if (!classic) {
+          const ferry = () => page.locator('#preview .card').evaluate(el => {
+            const css = getComputedStyle(el, '::before');
+            return [css.animationName, css.backgroundPositionX];
+          });
+          assert.equal((await ferry())[0], 'none');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          const [name, start] = await ferry();
+          assert.equal(name, 'ferry-crossing');
+          await page.waitForTimeout(460);
+          assert.notEqual((await ferry())[1], start);
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          assert.equal((await ferry())[0], 'none');
+        }
+      }
+      if (th === 'kurisu') {
+        await page.locator('.lab-sheet').waitFor();
+        assert.equal((await page.locator('.lab-sheet').textContent()).trim(), 'LAB MEM 004');
+        assert.match(await page.locator('.lab-sheet').evaluate(el => getComputedStyle(el).backgroundImage), /worldlines\.svg/);
+        assert.equal(await page.locator('#el').textContent(), '1:22');
+        assert.equal(await page.locator('#el b').count(), 3);
+        const longTrackFits = await page.evaluate(() => {
+          const elapsed = document.getElementById('el'), duration = document.getElementById('du');
+          const values = [elapsed.textContent, duration.textContent];
+          displayTime(elapsed, '1:02:45');
+          displayTime(duration, '2:15:05');
+          const fits = elapsed.querySelectorAll('b').length === 5 &&
+            elapsed.getBoundingClientRect().right < duration.getBoundingClientRect().left;
+          displayTime(elapsed, values[0]);
+          displayTime(duration, values[1]);
+          return fits;
+        });
+        assert(longTrackFits);
+        await page.locator('#pause-open').click();
+        await page.locator('#pause-hour').click();
+        await page.locator('#pause-resume').waitFor();
+        assert.equal(await page.locator('#preview').evaluate(el => getComputedStyle(el, '::before').display), 'none');
+        await page.locator('#pause-resume').click();
+        await page.locator('#pause-line').waitFor({ state: 'hidden' });
+      }
+      assert.equal(await page.locator('.bridge').isVisible(), th === 'ava');
+      if (th === 'ava') {
+        assert.equal((await page.locator('.bridge').textContent()).trim().replace(/\s+/g, ' '), 'CERA SPACE FORCE XO Ava C.');
+      }
+      assert.equal(await page.locator('#du b').count() > 0, th === 'kurisu');
+      for (const width of [320, 360, 560]) {
+        await page.setViewportSize({ width, height: 760 });
+        await page.evaluate(() => document.fonts.ready);
+        assert.deepEqual(await page.evaluate(() => [...document.fonts].filter(f => f.status === 'error').map(f => f.family)), []);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, th + ' at ' + width);
+      }
     }
     await choose(page, 'language', 'ja', '保存しました');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'ja');
+    assert.equal(await page.locator('#source-fields legend').textContent(), '優先するプレーヤー');
     await choose(page, 'language', 'en', 'saved');
-    check('all 11 themes and EN/JA language switching');
+    assert.equal(await page.locator('#source-fields legend').textContent(), 'Which player comes first?');
+    check('all 12 themes and EN/JA language switching');
 
     // 5. Discord card form and hidden rules
     await page.locator('#cf-details').fill('{{.Title}} [edit]');
@@ -183,10 +259,14 @@ const server = http.createServer(async (req, res) => {
     await devPage.waitForFunction(() => document.getElementById('dev-harness-name').textContent === 'Codex');
     assert.equal(await devPage.locator('#dev-model-info').textContent(), 'gpt-6.2-sol · xhigh · yozora');
     assert.equal(await devPage.locator('#dev-state').textContent(), 'Running a command');
-    await devPage.locator('#dev-show-project').check();
+    const saveDev = action => Promise.all([
+      devPage.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/dev' && r.ok()),
+      action()
+    ]);
+    await saveDev(() => devPage.locator('#dev-show-project').check());
     assert.equal(devPosts.at(-1).show_project, true);
     assert.equal(await devPage.locator('#dev-priority').inputValue(), 'media');
-    await devPage.locator('#dev-priority').selectOption('working');
+    await saveDev(() => devPage.locator('#dev-priority').selectOption('working'));
     assert.equal(devPosts.at(-1).priority, 'working');
     check('Yozora Dev panel, live harness display, and 5-step tutorial');
 
