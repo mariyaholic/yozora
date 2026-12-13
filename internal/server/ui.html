@@ -138,6 +138,316 @@
   .tutorial-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:5px; } .tutorial-step-title { font-family:var(--font-title); font-size:15px; font-weight:var(--title-weight); color:var(--brand); } .tutorial-body { font-size:13px; color:var(--text); line-height:1.55; margin:0; }
   .tutorial-footer { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line); padding-top:12px; gap:8px; } .tutorial-nav { display:flex; align-items:center; gap:8px; } .tutorial-dots { display:flex; gap:5px; align-items:center; } .tutorial-dots i { width:6px; height:6px; border-radius:50%; background:var(--line-strong); transition:background-color var(--dur) var(--ease), transform var(--dur) var(--ease); } .tutorial-dots i.active { background:var(--accent); transform:scale(1.3); }
   .tutorial-modal button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:650; padding-inline:15px; } .tutorial-modal button.primary:hover:enabled { background:var(--accent-strong); border-color:var(--accent-strong); } .tutorial-counter { font-family:var(--font-label); font-size:11px; color:var(--dim); letter-spacing:var(--label-track); text-transform:uppercase; flex:none; }
+  html[data-theme="yozora"] {
+    --bg:#0b1227; --panel:#151f3a; --panel-2:#243353; --line:#344969; --line-strong:#607799;
+    --text:#fff4df; --muted:#c2cbe3; --dim:#afbcdb; --brand:#ffe1a3; --accent:#ffcf88;
+    --accent-wash:#f8b88018; --accent-dim:#b18864; --font-title:Outfit,sans-serif;
+    --font-ui:Inter,"Segoe UI",sans-serif; --radius:18px; --radius-sm:12px;
+    --page-glow:radial-gradient(ellipse at top right,#2a3963,transparent 48%);
+  }
+  html[data-theme="yozora"] .art-wrap { box-shadow:0 7px 18px #0a102a99; }
+  html[data-theme="yozora"] .bar i { background:linear-gradient(90deg,#fb9984,#ffe2a5) }
+
+  html[data-theme="uika"] {
+    --bg:#160e1b; --panel:#231321; --panel-2:#391b2c; --accent:#f0c887; --brand:#f6d39f;
+    --line:#573247; --accent-dim:#98684a; --text:#fff1de; --muted:#d8bcc4; --dim:#c4a5ad;
+    --radius:4px; --radius-art:50%; --masthead-rule:linear-gradient(90deg,#8d5a43,#edca81,#8d5a43);
+  }
+  html[data-theme="uika"] .art-wrap { box-shadow:0 0 0 3px #291020,0 0 0 4px #bb9955 }
+  html[data-theme="uika"] .bar { height:2px }
+
+  html[data-theme="pine"] {
+    --panel:#102b25; --panel-2:#15382d; --bg:#081f1b; --accent:#b8e6a7; --brand:#d9eac3; --accent-dim:#557e59;
+    --line:#30554c; --dim:#a0bdad; --accent-wash:#a8ce8514; --radius:14px; --radius-sm:7px;
+    --font-title:"Source Serif 4",Georgia,serif; --font-label:Inter,sans-serif; --label-track:.06em;
+    --page-glow:linear-gradient(120deg,#225345,transparent 44%);
+  }
+  html[data-theme="pine"] .preview {
+    background:repeating-radial-gradient(ellipse at 100% 115%,transparent 0 13px,#b9e29a15 14px 15px,transparent 16px 22px),#143a2e;
+    border-radius:34px 8px;
+  }
+  html[data-theme="pine"] .mark,html[data-theme="pine"] .art-wrap,html[data-theme="pine"] .art { border-radius:40% 8% }
+  html[data-theme="pine"] #source-order li { border-width:0 0 0 4px; padding-left:4px }
+
+  html:is([data-theme="astra"],[data-theme="astra-light"]) {
+    --radius:6px; --radius-sm:3px; --radius-art:50%; --label-track:.1em;
+    --masthead-rule:repeating-linear-gradient(90deg,var(--accent) 0 1px,transparent 1px 24px);
+  }
+  html[data-theme="astra"] {
+    --bg:#0e172b; --panel:#14233c; --panel-2:#1a3052; --line:#2b466a; --line-strong:#5b779e;
+    --accent:#a5cef9; --accent-wash:#7aa9ff17; --brand:#d4e8ff; --accent-dim:#537ba9; --dim:#aabed8;
+  }
+  html[data-theme="astra-light"] {
+    --bg:#e6eff9; --panel:#fbfdff; --panel-2:#e2edfa; --line:#b1c6e0; --line-strong:#7897bb;
+    --brand:#14385e; --accent:#1c568d; --accent-dim:#87aaca; --accent-wash:#edf4fd; --text:#142d49;
+  }
+  html:is([data-theme="astra"],[data-theme="astra-light"]) .preview {
+    background:repeating-radial-gradient(circle at 73px 106px,transparent 0 26px,
+      color-mix(in srgb,var(--accent) 14%,transparent) 26px 27px,transparent 27px 52px),var(--panel);
+  }
+  html:is([data-theme="astra"],[data-theme="astra-light"]) .card { padding:8px 4px; gap:24px }
+  html:is([data-theme="astra"],[data-theme="astra-light"]) .art-wrap { outline:1px dashed var(--accent-dim); outline-offset:6px }
+  html:is([data-theme="astra"],[data-theme="astra-light"]) .bar { height:3px; overflow:visible }
+  html:is([data-theme="astra"],[data-theme="astra-light"]) .bar i::after {
+    content:""; float:right; width:9px; height:9px; margin-top:-3px; border-radius:50%; background:var(--accent)
+  }
+  html[data-theme="astra-light"] .preview { border-top:5px solid var(--accent) }
+  html[data-theme="astra-light"] .card { flex-direction:row-reverse }
+  html[data-theme="astra-light"] .preview { background-position:right top; background-image:repeating-radial-gradient(circle at calc(100% - 73px) 106px,transparent 0 25px,#1c568d16 26px 27px,transparent 28px 48px) }
+
+  html[data-theme="sumimi"] {
+    --bg:#ffedef; --panel:#fffbf8; --panel-2:#ffedf3; --line:#e8b7c4; --line-strong:#c7859b;
+    --accent:#ac345d; --accent-wash:#ffe4ec; --accent-dim:#cb7897; --brand:#a42957; --text:#4f2336;
+    --muted:#704557; --dim:#84475d; --radius:24px; --radius-sm:16px; --radius-art:20px;
+    --font-title:Outfit,sans-serif; --font-label:Outfit,sans-serif; --label-track:.06em;
+    --panel-shadow:0 5px #f4c3d3; --page-glow:radial-gradient(#e5a4b64f 1px,transparent 1px) 0 0/14px 14px;
+  }
+  html[data-theme="sumimi"] .art-wrap { rotate:-5deg }
+  html[data-theme="sumimi"] .card { padding:8px; gap:22px }
+  html[data-theme="sumimi"] .bar { height:8px }
+
+  html[data-theme="ledger"] {
+    --bg:#e9e2ce; --panel:#fffdf2; --panel-2:#f5efdc; --line:#c4c8ad; --brand:#204d42; --accent:#185149;
+    --accent-dim:#518472; --accent-wash:#e7f2e8; --radius-sm:2px; --radius-art:0px;
+    --font-title:"IBM Plex Mono",monospace; --panel-shadow:2px 3px 0 #ccc5ae;
+  }
+  html[data-theme="ledger"] .preview { border-block:4px double #21564a }
+  html[data-theme="ledger"] .card { background:repeating-linear-gradient(transparent 0 21px,#21564a1a 21px 22px) }
+  html[data-theme="ledger"] #source-order li { border-width:0 0 1px; background:transparent; padding-block:2px; margin:0 }
+  html[data-theme="ledger"] #source-order .rank { border-right:2px solid #b5655388; padding:16px 10px 16px 0; color:#963b28 }
+
+  html[data-theme="confluence"] {
+    --bg:#f1e7da; --panel:#fff8ed; --panel-2:#f5e6d6; --line:#cebaa9; --line-strong:#986445;
+    --accent:#922c24; --brand:#66251f; --accent-wash:#f9dfce; --dim:#755143;
+    --font-title:"Source Serif 4",Georgia,serif; --font-ui:"IBM Plex Sans",sans-serif;
+  }
+  html[data-theme="confluence"] .preview { padding:0 18px 14px; border:0; border-bottom:4px solid var(--accent) }
+  html[data-theme="confluence"] .preview-label { padding:10px 18px; margin:0 -18px 18px; background:#732b26 }
+  html[data-theme="confluence"] :is(.eyebrow,#playback-state) { color:#fff2d4 }
+  html[data-theme="confluence"] #source-order li { border-width:0 0 1px; margin:0 }
+  html[data-theme="confluence"] .section-title { font:600 20px var(--font-title); text-transform:none; letter-spacing:0; color:#732b26 }
+
+  @font-face { font-family:Bricolage; src:url("/fonts/bricolage-grotesque.woff2") format("woff2"); font-display:swap; font-weight:200 800 }
+  @font-face { font-family:Cormorant; src:url("/fonts/cormorant-garamond.woff2") format("woff2"); font-display:swap; font-weight:600; font-style:italic }
+  @font-face { font-family:Fraunces; src:url("/fonts/fraunces.woff2") format("woff2"); font-display:swap; font-weight:100 900 }
+  @font-face { font-family:Archivo; src:url("/fonts/archivo-black.woff2") format("woff2"); font-display:swap }
+
+  html:where([data-panel-style]) {
+    --display:Bricolage; --weight:650; --tracking:-.04em; --size:38px;
+    --headline:var(--display),var(--font-jp),sans-serif;
+  }
+  html:where([data-panel-style]) .wrap { padding-inline:clamp(12px,3.7vw,22px) }
+  html:where([data-panel-style]) .masthead { padding-bottom:0; margin-bottom:18px }
+  html:where([data-panel-style]) .masthead::after,html:where([data-panel-style]) .preview::before { display:none }
+  html:where([data-panel-style]) .mark { border:0; background:none; width:27px }
+  html:where([data-panel-style]) .mark svg { width:100%; height:100% }
+  html:where([data-panel-style]) h1,html:where([data-panel-style]) #det,html:where([data-panel-style]) #sources-form legend {
+    font:var(--weight) 27px/1.12 var(--headline); letter-spacing:var(--tracking); text-transform:none
+  }
+  html:where([data-panel-style]) #det { font-size:clamp(23px,6.8vw,var(--size)); padding-bottom:.075em }
+  html:where([data-panel-style]) #sources-form legend { font-size:21px; margin:0 0 6px; color:var(--text) }
+  html:where([data-panel-style]) .preview-tools { width:100%; justify-content:space-between }
+  html:where([data-panel-style]) #playback-state { padding:0; background:none; border:0; font-size:12px; text-transform:none; letter-spacing:0; gap:8px }
+  html:where([data-panel-style]) #head { color:var(--accent); font-weight:550; font-size:13px }
+  html:where([data-panel-style]) #st { font-size:14px; margin-top:2px }
+  .track-actions { display:contents }
+  html[data-panel-style] :is(.subtitle,.preview-label .eyebrow) { display:none }
+  html[data-panel-style] #buttons { display:contents }
+  html:where([data-panel-style]) .track-actions {
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+    margin-top:14px; padding-top:12px; border-top:1px solid var(--line)
+  }
+  html[data-panel-style]:not([data-theme="yozora"]) .track-actions:has(#buttons:empty):has(#hide-row[hidden]) { display:none }
+  html:where([data-panel-style]) #hide-row { margin:0 0 0 auto; padding:0; border:0 }
+  html:where([data-panel-style]) .track-actions a { border-color:transparent; padding:4px 9px }
+  html:where([data-panel-style]) .track-actions :is(a,button) { font-weight:500; min-height:32px }
+  html:where([data-panel-style]) #sources-form { margin-top:18px; padding:18px 15px }
+  html:where([data-panel-style]) #order-help { margin-bottom:14px }
+  html:where([data-panel-style]) #source-order .source-option>span { font-size:13px }
+  html:where([data-panel-style]) #source-order .move button { background:transparent; border-color:var(--line) }
+  html:where([data-panel-style]) #source-order .drag-handle { width:30px }
+  html:where([data-panel-style]) #source-order li { gap:8px }
+  html:where([data-panel-style]):lang(ja) #sources-form legend { font-size:18px; letter-spacing:0 }
+
+  /* Night sky. Place the links below the harbor. */
+  html[data-theme="yozora"] { --weight:720; --size:44px; --radius:14px }
+  html[data-theme="yozora"] #preview {
+    padding:16px 0 0; border:0; border-radius:22px;
+    background:radial-gradient(1.4px 1.4px at 8px 20px,#fff7cfcc,transparent) 0 0/91px 71px,
+      radial-gradient(1px 1px at 45px 48px,#fff,transparent) 0 0/64px 53px,
+      linear-gradient(#142344,#313668 48%,#ac617f calc(100% - 88px),#ffbb90 calc(100% - 58px))
+  }
+  html[data-theme="yozora"] :is(.card,.preview-label) { padding-inline:20px }
+  html[data-theme="yozora"] .card { gap:22px; padding-block:2px 6px }
+  html[data-theme="yozora"] .art-wrap { width:115px; height:115px; rotate:-4deg }
+  html[data-theme="yozora"] :is(.t,#st) { color:#fff5ed; text-shadow:0 1px 3px #111936 }
+  html[data-theme="yozora"] .track-actions {
+    --coast:clamp(60px,19vw,113px);
+    border:0; padding:0 17px 15px; margin:0;
+    background:linear-gradient(transparent calc(var(--coast) - 6px),#0a1226 0)
+  }
+  html[data-theme="yozora"] .track-actions::before {
+    content:""; flex:0 0 calc(100% + 34px); height:var(--coast); margin:0 -17px;
+    background:url("/assets/bay.svg") center bottom/cover no-repeat
+  }
+  html[data-theme="yozora"] #sources-form { border:0; background:transparent; padding-inline:4px }
+  html[data-theme="yozora"] #source-order li { border:0; background:var(--panel); border-radius:6px 25px 25px 6px }
+  html[data-theme="yozora"] #source-order .move button { border-radius:50% }
+
+  /* Uika. A perforation divides the performance from the ticket stub. */
+  html[data-theme="uika"] { --display:Cinzel; --weight:600; --tracking:.025em }
+  html[data-theme="uika"] #det {
+    color:var(--brand);
+    font:italic 600 clamp(30px,8vw,49px)/1.05 Cormorant,Georgia,serif;
+    letter-spacing:-.035em; padding-right:.12em
+  }
+  html[data-theme="uika"] .preview {
+    border:0; border-radius:0; padding:17px 21px 0;
+    background:repeating-linear-gradient(100deg,#310d1800 0 18px,#24001118 26px 34px),
+      linear-gradient(108deg,#741d3f,#3a1026 48%,#55132e);
+    outline:1px solid var(--accent-dim); outline-offset:-6px
+  }
+  html[data-theme="uika"] .art-wrap { width:106px; height:106px; border:6px solid #200e1d }
+  html[data-theme="uika"] .card { gap:24px; padding:4px 6px 12px }
+  html[data-theme="uika"] .track-actions {
+    margin-inline:-21px; padding:14px 20px 18px; border-top:1px dashed var(--accent);
+    background:radial-gradient(circle at 0 0,var(--bg) 9px,transparent 10px),
+      radial-gradient(circle at 100% 0,var(--bg) 9px,transparent 10px),#240e1d
+  }
+  html[data-theme="uika"] .track-actions a { color:var(--brand); background:none; text-decoration:underline; text-underline-offset:4px }
+  html[data-theme="uika"] #sources-form { border:0; background:transparent; padding:4px }
+  html[data-theme="uika"] #source-order li { background:none; border-width:0 0 1px; margin:0 }
+  html[data-theme="uika"] #source-order .rank { font:italic 600 24px Cormorant,serif }
+
+  /* Pine */
+  html[data-theme="pine"] { --display:Fraunces; --weight:510; --tracking:-.035em; --size:40px }
+  html[data-theme="pine"] #preview { border-radius:58px 12px; padding:18px 24px 23px; border:0 }
+  html[data-theme="pine"] .preview-label { margin-left:14px }
+  html[data-theme="pine"] .art-wrap { width:123px; height:123px }
+  html[data-theme="pine"] :is(.art-wrap,.art) { border-radius:70% 6% }
+  html[data-theme="pine"] .track-actions a { border-radius:16px 3px; background:#24503f }
+  html[data-theme="pine"] #sources-form { border-radius:12px 42px; background:var(--panel); border:0 }
+  html[data-theme="pine"] #source-order li { background:transparent; border:0; margin:0; padding-block:1px }
+  html[data-theme="pine"] #source-order .rank { border-radius:75% 0; padding:7px; background:var(--bg) }
+  html[data-theme="pine"] #source-order li:has(input:checked) .rank { background:var(--accent); color:var(--bg) }
+  html[data-theme="pine"] #source-order .move button { border:0 }
+
+  /* Astra. Center the record within its orbit, with a scale below. */
+  html[data-theme="astra"] { --display:Cinzel; --weight:520; --tracking:.045em; --size:32px }
+  html[data-theme="astra"] #preview {
+    border-radius:38px 38px 6px 6px; padding:17px 22px;
+    background:radial-gradient(1.5px 1.5px at 30px 9px,#d2e8ff,transparent) 0 0/114px 79px,
+      radial-gradient(1px 1px at 14px 23px,#cae7ff,transparent) 0 0/49px 63px,
+      radial-gradient(ellipse at 50% 25%,#274674,#0b152c 75%)
+  }
+  html[data-theme="astra"] .card { flex-direction:column; text-align:center; gap:19px; padding:0 }
+  html[data-theme="astra"] .body { width:100% }
+  html[data-theme="astra"] .art-wrap { width:88px; height:88px }
+  html[data-theme="astra"] .art-wrap::after {
+    content:""; position:absolute; inset:28% -40%; border:1px solid #becff5;
+    border-top-color:transparent; border-radius:50%; rotate:-18deg; box-shadow:0 1px 0 #9ed0f354
+  }
+  html[data-theme="astra"] #timeline { padding-top:6px }
+  html[data-theme="astra"] #source-order .rank { font:500 18px Cinzel,serif }
+  html[data-theme="astra"] #source-order li { border:0; background:transparent; border-bottom:1px dotted var(--line-strong); margin:0 }
+  html[data-theme="astra"] #sources-form { border:0; border-top:1px solid var(--line-strong); background:transparent }
+
+  /* Astra light. Align the chart on the right and place the time scale on the left. */
+  html[data-theme="astra-light"] { --display:Fraunces; --weight:380; --tracking:-.045em; --size:44px }
+  html[data-theme="astra-light"] #preview { border-radius:0 0 70px 0; padding:14px 22px 24px }
+  html[data-theme="astra-light"] .card { padding:5px 0 13px }
+  html[data-theme="astra-light"] .art-wrap { width:108px; height:108px }
+  html[data-theme="astra-light"] .art-wrap::before {
+    content:""; position:absolute; inset:-15px; border-radius:50%;
+    background:repeating-conic-gradient(var(--accent) 0 1deg,transparent 1deg 10deg);
+    mask:radial-gradient(transparent 63%,black 64%)
+  }
+  html[data-theme="astra-light"] .track-actions { padding-right:19px }
+  html[data-theme="astra-light"] #sources-form { border-radius:35px 0 0 0; padding-inline:21px }
+  html[data-theme="astra-light"] #source-order li { border-width:0 0 0 3px; border-radius:0 }
+  html[data-theme="astra-light"] #source-order .rank { font:500 19px Fraunces,serif }
+
+  /* Sumimi. Keep the label on a paper sleeve and hold the photo with tape. */
+  html[data-theme="sumimi"] { --weight:800; --tracking:-.055em; --size:42px; --brand:#a72352 }
+  html[data-theme="sumimi"] #preview {
+    background:radial-gradient(#eeacb579 1px,transparent 1.2px) right top/10px 10px,#fff3e5;
+    border:2px solid #be4f70; border-radius:38px 38px 38px 6px; padding:17px 21px;
+    box-shadow:0 5px 0 #db86a4
+  }
+  html[data-theme="sumimi"] #det { color:var(--brand); text-shadow:2px 2px white,3px 4px #f4b6cc }
+  html[data-theme="sumimi"] .art-wrap { width:116px; height:116px; border-radius:4px; box-shadow:0 0 0 6px white,0 12px 0 6px white,0 13px 12px #6a26385c }
+  html[data-theme="sumimi"] .art { border-radius:3px }
+  html[data-theme="sumimi"] .art-wrap::after {
+    content:""; position:absolute; top:-14px; width:62%; height:18px; rotate:9deg;
+    background:repeating-linear-gradient(45deg,#ed8da8e6 0 5px,#ffc7d6ed 5px 10px)
+  }
+  html[data-theme="sumimi"] .card { margin-block:20px 28px; gap:26px }
+  html[data-theme="sumimi"] .track-actions { border-top:2px dashed #e694ab }
+  html[data-theme="sumimi"] .track-actions a { background:#fff; border:1px solid #bb6680 }
+  html[data-theme="sumimi"] #source-order .rank { font:800 17px Bricolage,sans-serif; color:#aa2e53 }
+  html[data-theme="sumimi"] #source-order li { border:0; border-radius:9px 24px 24px 9px }
+  html[data-theme="sumimi"] #source-order .move button { background:#fff; border-radius:50% }
+
+  /* Ledger. Carry one ruled margin through the source list. */
+  html[data-theme="ledger"] {
+    --display:"IBM Plex Mono"; --weight:500; --tracking:-.03em; --font-ui:"IBM Plex Sans",sans-serif;
+    --font-label:"IBM Plex Mono",monospace; --size:29px; --radius-sm:0px
+  }
+  html[data-theme="ledger"] #preview {
+    border:0; padding:14px 17px 23px; border-top:4px double var(--accent);
+    mask:linear-gradient(#000 0 0) 0 0/100% calc(100% - 8px) no-repeat,
+      conic-gradient(from -45deg at bottom,black 90deg,transparent 0) bottom/16px 9px repeat-x
+  }
+  html[data-theme="ledger"] .mark { border:2px solid var(--accent); border-radius:0; rotate:-7deg }
+  html[data-theme="ledger"] .preview-label { border-bottom:1px solid var(--line); padding-bottom:9px }
+  html[data-theme="ledger"] .art-wrap { width:76px; height:76px; margin:6px; outline:2px dotted var(--accent); outline-offset:4px }
+  html[data-theme="ledger"] .track-actions { border-top:3px double var(--accent) }
+  html[data-theme="ledger"] .track-actions a { background:none; padding-inline:0; margin-right:9px; text-decoration:underline; text-underline-offset:3px }
+  html[data-theme="ledger"] #sources-form { margin-top:10px }
+  html[data-theme="ledger"] #sources-form legend { font-size:17px; text-transform:uppercase; letter-spacing:.07em }
+  html[data-theme="ledger"] #source-order .move button { border:0; color:var(--accent) }
+
+  /* Confluence. Give the sleeve a full column beside the printed title. */
+  html[data-theme="confluence"] { --display:Archivo; --weight:400; --size:39px; --tracking:-.055em }
+  html[data-theme="confluence"] h1 { font:400 29px Archivo,sans-serif; letter-spacing:-.06em }
+  html[data-theme="confluence"] .mark { display:none }
+  html[data-theme="confluence"] #playback-state { color:#fff2d4 }
+  html[data-theme="confluence"] #det { color:#67231d; line-height:1; padding-block:6px }
+  html[data-theme="confluence"] #st { font:520 16px "Source Serif 4",serif }
+  html[data-theme="confluence"] .art-wrap { width:130px; height:130px; box-shadow:5px 5px #a1412b }
+  html[data-theme="confluence"] .card { gap:23px; margin-bottom:24px }
+  html[data-theme="confluence"] #sources-form { border:0; border-top:5px solid var(--accent); margin-top:12px }
+  html[data-theme="confluence"] #sources-form legend { font:650 23px "Source Serif 4",serif; color:#732b26 }
+  html[data-theme="confluence"] #source-order .rank { font:400 19px Archivo,sans-serif }
+  html[data-theme="confluence"] #source-order li { background:none; border-bottom:1px solid var(--line) }
+  html[data-theme="confluence"] #source-order .move button { border:0 }
+
+  @media(max-width:450px) {
+    html[data-panel-style] #preview .art-wrap { width:clamp(61px,19vw,85px); height:clamp(61px,19vw,85px) }
+    html[data-panel-style] #preview .card { gap:15px }
+    html[data-theme="astra-light"] #preview .card { padding-right:16px }
+    html[data-theme="astra-light"] #preview .art-wrap::before { inset:-10px }
+    html[data-theme="sumimi"] #preview .card { padding-inline:8px }
+    html[data-panel-style] #preview #det { font-size:clamp(20px,6.3vw,28px) }
+    html[data-theme="uika"] #preview #det { font-size:28px }
+    html:where([data-panel-style]) #sources-form { padding-inline:7px }
+    html:where([data-panel-style]) #source-order li { gap:4px; padding-inline:4px }
+    html:where([data-panel-style]) #source-order .drag-handle { width:24px; padding:0 }
+    html:where([data-panel-style]) #source-order .rank { padding-inline:4px }
+    html:where([data-panel-style]) .track-actions { gap:5px }
+    html:where([data-panel-style]) .track-actions :is(a,button) { font-size:11px; padding-inline:6px }
+    html:where([data-panel-style]) #st { font-size:12px }
+    html:where([data-panel-style]) h1 { font-size:22px }
+    html:where([data-panel-style]) .mark { width:21px }
+    html:where([data-panel-style]) .brand { gap:6px }
+    html:where([data-panel-style]) .masthead-actions { gap:5px }
+    html:where([data-panel-style]) .masthead-actions button { padding-inline:7px }
+  }
+  @media(forced-colors:active) {
+    html[data-panel-style] #preview { mask:none; clip-path:none; border:1px solid CanvasText }
+    html[data-panel-style] #preview .bar { mask:none }
+    html[data-panel-style] #preview .bar i { background:Highlight }
+  }
 </style>
 </head> <body> <div id="reconnect-banner" class="banner" role="alert" aria-live="polite" hidden> <span id="reconnect-text" data-i18n="note.offline">Can’t reach Yozora. Retrying…</span> <button type="button" id="reconnect-btn" data-i18n="sources.retry">Retry</button> </div> <main class="wrap"> <header class="masthead">
 <div class="brand">
@@ -147,7 +457,7 @@
 </div> </header>
 <p class="update-note" id="update-note" role="status" hidden><span id="update-text"></span><button type="button" id="update-now" data-i18n="update.now">Update now</button><a class="btn" id="update-notes" href="#" target="_blank" rel="noopener noreferrer" data-i18n="update.notes">What’s new</a><button type="button" id="update-dismiss" aria-label="Dismiss" data-i18n-attr="aria-label:dismiss">×</button><span class="update-progress" id="update-progress" aria-hidden="true" hidden><i></i></span></p>
 <section class="panel setup" id="setup" aria-labelledby="setup-title" hidden><div class="row-head"><h2 class="section-title" id="setup-title" data-i18n="setup.title">Get started</h2><button type="button" class="dialog-close" id="setup-hide" aria-label="Hide setup checklist" data-i18n-attr="aria-label:setup.hide">×</button></div><ol class="checks"><li id="check-discord" data-state="todo"><div class="check-text"><span data-i18n="check.discord">Discord found and connected</span><small id="check-discord-note"></small></div></li><li id="check-media" data-state="todo"><div class="check-text"><span data-i18n="check.media">Media detected</span><small id="check-media-note"></small></div></li><li id="check-card" data-state="todo"><div class="check-text"><span data-i18n="check.card">Card visible on Discord</span><small id="check-card-note"></small></div></li></ol><form id="app-id-form" hidden><label class="field-label" for="app-id" data-i18n="appid.label">Discord application ID</label><div class="field"><input id="app-id" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="20" placeholder="Empty uses Yozora’s app" data-i18n-attr="placeholder:appid.placeholder"><button type="submit" id="app-id-save" data-i18n="save">Save</button></div><p id="app-id-status" class="status" role="status" aria-live="polite"></p></form><div class="setup-actions"><button type="button" id="test-card" data-i18n="card.send">Send test card</button><label class="source-option" for="setup-autostart"><input type="checkbox" id="setup-autostart" disabled><span data-i18n="setup.autostart">Start with Windows</span></label></div><p id="setup-status" class="status" role="status" aria-live="polite"></p></section>
-<section class="preview" id="preview" aria-label="Detected media preview" data-i18n-attr="aria-label:preview.label"><div class="pause-line" id="pause-line" hidden><span id="pause-text" role="status"></span><button type="button" id="pause-resume" data-i18n="pause.resume">Resume</button></div><div class="preview-label"><h2 class="eyebrow" data-i18n="preview.title">Detected media</h2><div class="preview-tools"><span id="playback-state" data-i18n="loading">Loading…</span><button type="button" class="pause-open" id="pause-open" aria-expanded="false" aria-controls="pause-choices" data-i18n="pause.open">Pause sharing</button></div></div><div class="pause-choices" id="pause-choices" role="group" aria-label="Pause sharing" data-i18n-attr="aria-label:pause.open" hidden><button type="button" id="pause-hour" data-i18n="pause.hour">For 1 hour</button><button type="button" id="pause-open-ended" data-i18n="pause.until">Until I resume</button></div><div class="card"><div class="art-wrap"><span class="art-placeholder" aria-hidden="true">♫</span><img class="art" id="art" alt="" hidden><img class="small-icon" id="small-icon" alt="" hidden></div><div class="body"><div class="head" id="head" data-i18n="preview.waiting">Waiting for Yozora</div><div class="det" id="det" data-i18n="preview.next">Your next track goes here</div><div class="st" id="st" data-i18n="preview.loading">Loading detected media…</div><div id="timeline" hidden><div class="bar" id="progress" role="progressbar" aria-label="Playback progress" data-i18n-attr="aria-label:preview.progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div><div class="t"><span id="el">0:00</span><span id="du">0:00</span></div></div></div></div><div id="buttons"></div><div class="hide-row" id="hide-row" hidden><span class="hidden-mark" id="hidden-mark" role="status" tabindex="-1" hidden data-i18n="hide.marked">Hidden from Discord</span><button type="button" id="unhide-current" hidden data-i18n="hide.show">Show on Discord</button><button type="button" id="hide-open" aria-expanded="false" aria-controls="hide-menu" data-i18n="hide.open">Hide this track</button><span id="hide-menu" hidden><button type="button" id="hide-song" data-i18n="hide.song">Hide this song</button><button type="button" id="hide-artist" data-i18n="hide.artist">Hide this artist</button></span><p class="status" id="hide-status" role="status" aria-live="polite"></p></div></section>
+<section class="preview" id="preview" aria-label="Detected media preview" data-i18n-attr="aria-label:preview.label"><div class="pause-line" id="pause-line" hidden><span id="pause-text" role="status"></span><button type="button" id="pause-resume" data-i18n="pause.resume">Resume</button></div><div class="preview-label"><h2 class="eyebrow" data-i18n="preview.title">Detected media</h2><div class="preview-tools"><span id="playback-state" data-i18n="loading">Loading…</span><button type="button" class="pause-open" id="pause-open" aria-expanded="false" aria-controls="pause-choices" data-i18n="pause.open">Pause sharing</button></div></div><div class="pause-choices" id="pause-choices" role="group" aria-label="Pause sharing" data-i18n-attr="aria-label:pause.open" hidden><button type="button" id="pause-hour" data-i18n="pause.hour">For 1 hour</button><button type="button" id="pause-open-ended" data-i18n="pause.until">Until I resume</button></div><div class="card"><div class="art-wrap"><span class="art-placeholder" aria-hidden="true">♫</span><img class="art" id="art" alt="" hidden><img class="small-icon" id="small-icon" alt="" hidden></div><div class="body"><div class="head" id="head" data-i18n="preview.waiting">Waiting for Yozora</div><div class="det" id="det" data-i18n="preview.next">Your next track goes here</div><div class="st" id="st" data-i18n="preview.loading">Loading detected media…</div><div id="timeline" hidden><div class="bar" id="progress" role="progressbar" aria-label="Playback progress" data-i18n-attr="aria-label:preview.progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div><div class="t"><span id="el">0:00</span><span id="du">0:00</span></div></div></div></div><div class="track-actions"><div id="buttons"></div><div class="hide-row" id="hide-row" hidden><span class="hidden-mark" id="hidden-mark" role="status" tabindex="-1" hidden data-i18n="hide.marked">Hidden from Discord</span><button type="button" id="unhide-current" hidden data-i18n="hide.show">Show on Discord</button><button type="button" id="hide-open" aria-expanded="false" aria-controls="hide-menu" data-i18n="hide.open">Hide this track</button><span id="hide-menu" hidden><button type="button" id="hide-song" data-i18n="hide.song">Hide this song</button><button type="button" id="hide-artist" data-i18n="hide.artist">Hide this artist</button></span><p class="status" id="hide-status" role="status" aria-live="polite"></p></div></div></section>
 <p class="preview-note" id="preview-note" role="status"></p><p class="preview-note restored" id="restored-note" role="status" hidden><span id="restored-text"></span><button type="button" class="dialog-close" id="restored-dismiss" aria-label="Dismiss" data-i18n-attr="aria-label:dismiss">×</button></p>
 <form id="sources-form" class="panel"> <fieldset id="source-fields" disabled aria-describedby="order-help"> <legend class="section-title" data-i18n="sources.title">Sources &amp; priority</legend>
 <p class="source-help" id="order-help" data-i18n="sources.help">The highest source that is playing wins. Drag a grip or use the arrows, then Apply.</p> <ol id="source-order" aria-label="Source priority" data-i18n-attr="aria-label:sources.order" aria-describedby="order-help">
@@ -286,7 +596,37 @@ const $ = id => document.getElementById(id); const strings = {
   lang = resolveLanguage(document.documentElement.dataset.language); document.documentElement.lang = lang; document.title = t("page.title"); for (const node of document.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n); for (const node of document.querySelectorAll("[data-i18n-attr]")) {
     for (const pair of node.dataset.i18nAttr.split(/\s+/)) { const [attr, key] = pair.split(":"); node.setAttribute(attr, t(key)); } } const version = document.documentElement.dataset.version || "dev"; const shown = version === "dev" ? t("version.dev") : version;
   $("version-footer").textContent = version === "dev" ? `· ${shown}` : `· v${shown}`;
+  applyPanelCopy();
   $("version-meta").textContent = t("version.label", {version:shown}); document.dispatchEvent(new Event("yozora-language")); } applyLanguage(); const token = new URLSearchParams(location.search).get("t"); const sourceKeys = ["applemusic", "spotify", "spotifyapi", "youtubemusic", "browser", "generic"]; const toggleKeys = [...sourceKeys, "youtube", "youtube_tabs", "twitch"]; const sourceFields = $("source-fields"); const sourceStatus = $("source-status");
+  function applyPanelCopy() {
+    const root = document.documentElement;
+    const theme = root.dataset.theme;
+    const titles = {
+      yozora: ["Which player comes first?", "優先するプレーヤー"],
+      uika: ["Player priority", "プレーヤーの優先順位"],
+      pine: ["Preferred players", "優先するプレーヤー"],
+      astra: ["Source priority", "ソースの優先順位"],
+      "astra-light": ["Player order", "プレーヤーの順序"],
+      sumimi: ["Your first choice", "優先したいプレーヤー"],
+      ledger: ["Priority list", "優先順位表"],
+      confluence: ["Players in order of priority", "プレーヤーの優先順位"]
+    };
+    const title = titles[theme];
+    root.toggleAttribute("data-panel-style", !!title);
+    const ja = lang === "ja";
+    document.querySelector("#source-fields legend").textContent = title ? title[ja ? 1 : 0] : t("sources.title");
+    let help = t("sources.help");
+    if (["yozora", "pine", "sumimi"].includes(theme)) {
+      help = ja ? "同時に再生したときにDiscordに表示したいプレーヤーを上に移動してください。"
+        : "If two players are active, Discord shows the one higher on the list.";
+    } else if (["ledger", "astra"].includes(theme)) {
+      help = ja ? "再生中のソースを上から順に確認します。" : "Yozora uses the first active source.";
+    } else if (title) {
+      help = ja ? "再生中のプレーヤーのうち、一番上のものをDiscordに表示します。ドラッグか矢印で並べ替えて「変更を適用」を押します。"
+        : "Discord shows the first active player. Drag or use the arrows, then choose Apply changes.";
+    }
+    $("order-help").textContent = help;
+  }
 const sourceSave = $("source-save"); const sourceReset = $("source-reset"); const sourceRetry = $("source-retry"); let savedSources = null; let sourceRevision = 0; function sourceMessage(message, tone = "") { setText(sourceStatus, message); sourceStatus.dataset.tone = tone; } function currentSources() {
   return Object.fromEntries(toggleKeys.map(source => [source, $(`source-${source}`).checked]));
 } function updateDependency() {
@@ -373,7 +713,12 @@ function choiceName(name, value) {
   if (!document.querySelector(`input[name="${name}"][value="${value}"]`)) value = fallback;
   document.documentElement.dataset[name] = value;
   document.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
-  return value; } const showTheme = theme => showChoice("theme", theme, "yozora"); const showMotion = motion => showChoice("motion", motion, "system"); function showLanguage(language) { const before = lang; language = showChoice("language", language, "system"); applyLanguage(); if (lang !== before) relocalize(); return language; } function relocalize() {
+  return value; } function showTheme(theme) {
+    const value = showChoice("theme", theme, "yozora");
+    applyPanelCopy();
+    return value;
+  }
+  const showMotion = motion => showChoice("motion", motion, "system"); function showLanguage(language) { const before = lang; language = showChoice("language", language, "system"); applyLanguage(); if (lang !== before) relocalize(); return language; } function relocalize() {
   if (savedOrder.length && !drag) renderOrder(); updateDirty(); drawRecent(); renderHidden(hiddenRules); updateCardDirty(); updateCardNote(); const preset = $("card-preset");
   $("preset-description").textContent = preset.value ? t(`preset.${preset.value}.desc`) : "";
   refreshSoon(); } const saved = {theme:showTheme(document.documentElement.dataset.theme), motion:showMotion(document.documentElement.dataset.motion), language:showChoice("language", document.documentElement.dataset.language, "system")}; const describe = () => t("appearance.describe", {theme:choiceName("theme", saved.theme), motion:choiceName("motion", saved.motion)});
@@ -530,7 +875,7 @@ $("hide-artist").addEventListener("click", () => hideTrack?.artist && hideCurren
 if ((hideTrack?.key || "") === startTrackKey && hiddenRevision === startRev) hideMessage(t("hide.showFailed", {error:e.message}), "error"); } finally { updatingTrackVisibility = false; unhideCurrent.disabled = false; if (!unhideCurrent.hidden && document.activeElement === document.body) unhideCurrent.focus(); } }); function publishNote(s, hasTrack) { if (pauseFailure) return pauseFailure; if (s.last_error) return t("note.problem"); if (!s.publish_reason) return s.discord_connected || s.hidden || s.paused ? "" : t("note.discord"); if (!hasTrack) return ""; switch (s.publish_reason) {
 case "paused_playback": return t("note.pausedPlayback"); case "pending_classification": return t("note.classifying"); case "error": return t("note.problem"); case "discord_disconnected": return t("note.discord"); case "debouncing": return t("note.debouncing"); default: return ""; } } async function tick() { if (polling) return; polling = true; const stateHiddenRev = hiddenRevision; const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 5000); try { const r = await fetch(`/api/state?t=${encodeURIComponent(token)}`, {cache:"no-store", signal:controller.signal});
 if (!r.ok) throw new Error(`HTTP ${r.status}`); const s = await r.json(); updateSetup(s); updateSpotify(s.spotify); const hasTrack = Boolean(s.title); hasPreview = true; preview.dataset.stale = "false"; setText(playbackState, t(hasTrack ? (s.playing ? "state.playing" : "state.paused") : "state.idle")); playbackState.dataset.live = String(Boolean(s.discord_connected && hasTrack && s.playing)); const track = hasTrack ? [s.title, s.artist || "", s.album || "", s.service || ""].join("\u0001") : ""; if (lastTrack !== null && track !== lastTrack && recentBox.open) loadRecent(); if (lastTrack !== null && track !== lastTrack) cue("track-changed"); else if (lastPlayState !== null && playbackState.textContent !== lastPlayState) cue("state-changed"); lastTrack = track; lastPlayState = playbackState.textContent;
-setText(head, hasTrack ? t(s.activity_type === "watching" ? "head.watching" : s.activity_type === "playing" ? "head.playing" : "head.listening", {service:s.service || t("head.player")}) : t("head.nothing")); setText(det, s.title || t("det.ready")); det.title = s.title || ""; setText(st, hasTrack ? (s.artist ? `${s.artist}${s.album ? " — " + s.album : ""}` : "") : t("check.media.play")); st.title = st.textContent; updateImage(art, hasTrack ? s.art_url : ""); updateImage(badge, hasTrack ? s.small_image : ""); updateButtons(s.published_activity); updateCardTrack(s, track, stateHiddenRev); const p = s.duration_sec > 0 ? Math.max(0, Math.min(100, 100 * (s.elapsed_sec || 0) / s.duration_sec)) : 0; fill.style.width = p + "%";
+setText(head, hasTrack ? document.documentElement.hasAttribute("data-panel-style") ? s.service || t("head.player") : t(s.activity_type === "watching" ? "head.watching" : s.activity_type === "playing" ? "head.playing" : "head.listening", {service:s.service || t("head.player")}) : t("head.nothing")); setText(det, s.title || t("det.ready")); det.title = s.title || ""; setText(st, hasTrack ? (s.artist ? `${s.artist}${s.album ? " — " + s.album : ""}` : "") : t("check.media.play")); st.title = st.textContent; updateImage(art, hasTrack ? s.art_url : ""); updateImage(badge, hasTrack ? s.small_image : ""); updateButtons(s.published_activity); updateCardTrack(s, track, stateHiddenRev); const p = s.duration_sec > 0 ? Math.max(0, Math.min(100, 100 * (s.elapsed_sec || 0) / s.duration_sec)) : 0; fill.style.width = p + "%";
 elapsed.textContent = fmt(s.elapsed_sec); duration.textContent = fmt(s.duration_sec); $("timeline").hidden = !hasTrack || !(s.duration_sec > 0); progress.setAttribute("aria-valuenow", String(Math.round(p))); progress.setAttribute("aria-valuetext", t("preview.of", {elapsed:fmt(s.elapsed_sec), total:fmt(s.duration_sec)})); updateStatus(previewNote, publishNote(s, hasTrack)); updatePause(s); updateRestored(s.config_restored); setText(meta, t("meta.line", {discord:t(s.discord_connected ? "meta.connected" : "meta.notRunning"), source:s.source || "—", art:s.art_via || "—", sends:s.sends || 0})); if (s.last_error) {
 const error = document.createElement("div"); error.className = "err"; error.textContent = t("meta.error", {error:s.last_error}); meta.appendChild(error); } updateDevUI(s.dev); const rb = $("reconnect-banner"); if (rb) rb.hidden = true; await refreshSources(controller.signal); } catch (e) { const rb = $("reconnect-banner"); if (rb) rb.hidden = false; preview.dataset.stale = "true"; playbackState.dataset.live = "false"; setText(playbackState, t(hasPreview ? "state.last" : "state.unavailable")); updateStatus(previewNote, t("note.offline"));
 if (!hasPreview) { setText(head, t("preview.offline")); setText(det, t("preview.waiting")); setText(st, t("preview.reconnect")); } setText(meta, t("meta.failed", {error:e})); } finally { clearTimeout(timeout); polling = false; } } const backupURL = `/api/settings?t=${encodeURIComponent(token)}`; const backupFile = $("backup-file"); const backupPreview = $("backup-preview"); const backupApply = $("backup-apply"); const backupReview = $("backup-review"); const backupStatus = $("backup-status"); let backupSeq = 0, backupBusy = false, backupPreviewPending = false, backupCandidate = null, backupTag = "", backupPreviewController = null; function backupMessage(message, tone = "") { updateStatus(backupStatus, message); backupStatus.dataset.tone = tone; }

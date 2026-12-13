@@ -43,6 +43,9 @@ const server = http.createServer(async (req, res) => {
   } else if (/^\/fonts\/[a-z0-9-]+\.woff2$/.test(p) && fs.existsSync(path.join(root, 'internal/server', p))) {
     res.writeHead(200, { 'Content-Type': 'font/woff2' });
     res.end(fs.readFileSync(path.join(root, 'internal/server', p)));
+  } else if (p === '/assets/bay.svg') {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+    res.end(fs.readFileSync(path.join(root, 'assets/bay.svg')));
   } else if (p === '/assets/yozora.png') {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     res.end(fs.readFileSync(path.join(root, 'assets/yozora-256.png')));
@@ -119,6 +122,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('#tutorial-counter').textContent(), '2 / 4');
     await page.locator('#tutorial-back').click();
     assert.equal(await page.locator('#tutorial-counter').textContent(), '1 / 4');
+    await page.locator('#tutorial-next').focus();
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('tutorial-modal').hidden);
     assert.equal(await page.evaluate(() => localStorage.getItem('yozora.tutorial.done')), 'true');
@@ -153,13 +157,25 @@ const server = http.createServer(async (req, res) => {
     check('source toggles, dependency hint, and save');
 
     // 4. All 11 themes + EN/JA i18n
-    for (const th of ['yozora', 'uika', 'pine', 'kurisu', 'ava', 'astra', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light']) {
+    // Return to the initial selection last so each click fires a change event.
+    for (const th of ['uika', 'pine', 'kurisu', 'ava', 'astra', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light', 'yozora']) {
       await choose(page, 'theme', th, 'saved');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), th);
+      const classic = ['kurisu', 'ava', 'mariyaholic-98'].includes(th);
+      assert.equal(await page.locator('.preview-label .eyebrow').isVisible(), classic, th);
+      assert.equal(await page.locator('#source-fields legend').textContent() === 'Sources & priority', classic, th);
+      assert.equal(await page.locator('#hide-open').isVisible(), true, th);
+      for (const width of [360, 560]) {
+        await page.setViewportSize({ width, height: 760 });
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, th + ' at ' + width);
+      }
     }
     await choose(page, 'language', 'ja', '保存しました');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'ja');
+    assert.equal(await page.locator('#source-fields legend').textContent(), '優先するプレーヤー');
     await choose(page, 'language', 'en', 'saved');
+    assert.equal(await page.locator('#source-fields legend').textContent(), 'Which player comes first?');
     check('all 11 themes and EN/JA language switching');
 
     // 5. Discord card form and hidden rules
@@ -183,10 +199,14 @@ const server = http.createServer(async (req, res) => {
     await devPage.waitForFunction(() => document.getElementById('dev-harness-name').textContent === 'Codex');
     assert.equal(await devPage.locator('#dev-model-info').textContent(), 'gpt-6.2-sol · xhigh · yozora');
     assert.equal(await devPage.locator('#dev-state').textContent(), 'Running a command');
-    await devPage.locator('#dev-show-project').check();
+    const saveDev = action => Promise.all([
+      devPage.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/dev' && r.ok()),
+      action()
+    ]);
+    await saveDev(() => devPage.locator('#dev-show-project').check());
     assert.equal(devPosts.at(-1).show_project, true);
     assert.equal(await devPage.locator('#dev-priority').inputValue(), 'media');
-    await devPage.locator('#dev-priority').selectOption('working');
+    await saveDev(() => devPage.locator('#dev-priority').selectOption('working'));
     assert.equal(devPosts.at(-1).priority, 'working');
     check('Yozora Dev panel, live harness display, and 5-step tutorial');
 

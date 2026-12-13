@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Panel theme switching
+
+- **Area:** design
+- **Problem cluster:** Browser checks could stall on the initial theme.
+- **Root cause:** The fixture starts on Night sky. Clicking the selected radio leaves the value unchanged, so the panel skips the save.
+- **Rationale:** Start on Uika and return to Night sky last so each selection exercises the save path.
+- **Predicted vs observed:** Each change should save once. Chrome reached all eleven selections and restored the original headings for all three classic themes.
+- **Provenance:** scripts/check-ui.cjs with the synthetic playing track at 360 and 560 px.
+
 ### Train motion during blocked playback
 
 - **Area:** design

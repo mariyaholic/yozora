@@ -3,9 +3,17 @@
 Active open threads and latest handoff.
 
 ## Open Threads
-- (none open)
+- Keep feat/panel-themes in draft until the owner resolves Ava, Kurisu and Mariyaholic-98.
 
 ## Latest Handoff
+From→To: codex.impl → codex.tower
+Done: Applied the eight approved panel designs with local fonts and English and Japanese source instructions.
+Next: Wait for decisions on the three remaining themes before merging.
+Files: internal/server/ui.html, internal/server/fonts, internal/server/server.go, assets, scripts/check-ui.cjs
+Verify: Chrome passed all seven panel checks including all eleven theme selections at 360 and 560 px.
+Blockers: The owner wants the PR kept open until all themes are resolved.
+
+## Harbor train handoff
 From→To: codex.impl → codex.tower
 Done: Decoupled the train from music playback and added an original cover to the sample Discord card.
 Next: Review the updated C snapshot on feat/night-harbor.
