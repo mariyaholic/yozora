@@ -9,3 +9,8 @@ state.json
 dist/
 *.exe~
 .ferry_lacus_cache/
+
+# Development scratch
+.playwright-mcp/
+.progress.md
+node_modules/
