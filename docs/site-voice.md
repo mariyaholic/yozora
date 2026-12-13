@@ -13,6 +13,7 @@ Examples from the original site include “Your players”, “Video too”, “
 | Claim | Evidence |
 |---|---|
 | Memory as low as 10 MB in the developer’s use | [Developer’s description](../README.md#yozora) |
+| Under 1% CPU and about 30 MB of RAM while playing | Owner’s measurement, 2026-12-13, reported in chat. The workload, player and sampling window were not recorded. The older “as low as 10 MB” figure above is not reconciled with this one yet. |
 | Player priority, layouts, hour-long pause and update schedule | [Everyday use](../README.md#everyday-use) and [configuration](../internal/config/) |
 | Twelve themes with English and Japanese screenshots | [Site captures](../site/shots/) |
 | Downloads, Windows warning and release assets | [Installation](../README.md#install) and [workflows](../.github/workflows/) |
