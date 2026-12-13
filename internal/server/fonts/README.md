@@ -6,9 +6,9 @@ matching `<name>.OFL.txt` carries its copyright line and the licence text.
 | --- | --- | --- |
 | inter.woff2 | Inter (variable) | Night sky, Pine, Kurisu, Ava |
 | outfit.woff2 | Outfit (variable) | Night sky, Kurisu, Ava, Uika, Sumimi |
-| jetbrains-mono.woff2 | JetBrains Mono (variable) | Kurisu, Ava, Uika |
+| courier-prime.woff2 | Courier Prime | Kurisu, Ava, Uika and fallback for Mariyaholic-98 |
 | ibm-plex-sans.woff2 | IBM Plex Sans (variable) | Astra, Astra light, Ledger, Confluence |
-| ibm-plex-mono-400/500.woff2 | IBM Plex Mono | Astra, Astra light, Ledger |
+| cutive-mono.woff2 | Cutive Mono | Astra, Astra light, Ledger |
 | source-serif-4.woff2 | Source Serif 4 (variable) | Astra, Astra light, Pine, Confluence |
 | cinzel.woff2 | Cinzel (variable) | Uika, Astra |
 | departure-mono.woff2 | Departure Mono | Mariyaholic-98 |

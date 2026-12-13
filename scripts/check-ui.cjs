@@ -165,7 +165,17 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('.preview-label .eyebrow').isVisible(), classic, th);
       assert.equal(await page.locator('#source-fields legend').textContent() === 'Sources & priority', classic, th);
       assert.equal(await page.locator('#hide-open').isVisible(), true, th);
-      for (const width of [360, 560]) {
+      const typewriter = ['astra', 'astra-light', 'ledger'].includes(th) ? 'Cutive Mono'
+        : ['uika', 'kurisu', 'ava'].includes(th) ? 'Courier Prime' : null;
+      if (typewriter) {
+        const face = await page.locator('#el').evaluate(async el => {
+          await document.fonts.ready;
+          const family = getComputedStyle(el).fontFamily.split(',')[0].replaceAll('"', '');
+          return [...document.fonts].some(f => f.family === family && f.status === 'loaded') ? family : null;
+        });
+        assert.equal(face, typewriter, th);
+      }
+      for (const width of [320, 360, 560]) {
         await page.setViewportSize({ width, height: 760 });
         await page.evaluate(() => document.fonts.ready);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, th + ' at ' + width);

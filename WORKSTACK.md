@@ -6,6 +6,14 @@ Active open threads and latest handoff.
 - Keep feat/panel-themes in draft until the owner resolves Ava, Kurisu and Mariyaholic-98.
 
 ## Latest Handoff
+From→To: codex.impl → codex.review
+Done: Bundled Courier Prime and Cutive Mono in the panel and retired both coding fonts.
+Next: Compare the typography in Desktop/Site-AB/controls/typewriters.html.
+Files: internal/server/ui.html, internal/server/fonts, scripts/check-ui.cjs
+Verify: node scripts/check-ui.cjs
+Blockers: None for typography. Keep PR #35 in draft.
+
+## Previous panel handoff
 From→To: codex.impl → codex.tower
 Done: Applied the eight approved panel designs with local fonts and English and Japanese source instructions.
 Next: Wait for decisions on the three remaining themes before merging.

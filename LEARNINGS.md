@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Typewriter labels
+
+- **Area:** design
+- **Problem cluster:** Thin digits on a cream background
+- **Root cause:** Cutive Mono has lighter strokes than the previous face at 11 px.
+- **Rationale:** Increase small playback labels to 12 px and reinforce the strokes on Ledger and both Astra themes.
+- **Predicted vs observed:** Chrome loaded both typewriter fonts and the panel fit at 320 px in English and Japanese.
+- **Provenance:** scripts/check-ui.cjs and Desktop/Site-AB/controls/typewriters.html.
+
 ### Panel theme switching
 
 - **Area:** design
