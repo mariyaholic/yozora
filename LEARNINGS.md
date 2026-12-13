@@ -1,6 +1,15 @@
 <!-- encore:sim -->
 # Learnings (Encore SIM Memory, ADR-0071)
 
+### Ferry motion
+
+- **Area:** design
+- **Problem cluster:** The panel and system can request different motion settings.
+- **Root cause:** An animation embedded in a standalone SVG cannot read the panel's motion attribute.
+- **Rationale:** Draw the ferry and skyline in one grid row and animate the ferry's background position with the panel stylesheet.
+- **Predicted vs observed:** Chrome reported movement in normal mode and a stationary ferry with reduced motion. Classic kept its existing layout.
+- **Provenance:** scripts/check-ui.cjs, 2026-12-13.
+
 ### Typewriter labels
 
 - **Area:** design

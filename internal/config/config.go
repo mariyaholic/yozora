@@ -118,7 +118,7 @@ var (
 	statusDisplays = []string{"app", "name", "state", "details"}
 	Motions        = []string{DefaultMotion, "reduced", "full"}
 	Languages      = []string{DefaultLanguage, "en", "ja"}
-	Themes         = []string{DefaultTheme, "uika", "pine", "kurisu", "ava", "astra", "mariyaholic-98", "sumimi", "ledger", "confluence", "astra-light"}
+	Themes         = []string{DefaultTheme, "uika", "pine", "kurisu", "ava", "astra", "mariyaholic-98", "harbor-98", "sumimi", "ledger", "confluence", "astra-light"}
 	mergedThemes   = map[string]string{"panel": DefaultTheme, "residual": "astra", "residual-light": "astra-light"}
 )
 

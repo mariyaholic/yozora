@@ -43,9 +43,9 @@ const server = http.createServer(async (req, res) => {
   } else if (/^\/fonts\/[a-z0-9-]+\.woff2$/.test(p) && fs.existsSync(path.join(root, 'internal/server', p))) {
     res.writeHead(200, { 'Content-Type': 'font/woff2' });
     res.end(fs.readFileSync(path.join(root, 'internal/server', p)));
-  } else if (p === '/assets/bay.svg') {
+  } else if (['/assets/bay.svg', '/assets/harbor-98.svg', '/assets/ferry.svg'].includes(p)) {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
-    res.end(fs.readFileSync(path.join(root, 'assets/bay.svg')));
+    res.end(fs.readFileSync(path.join(root, p)));
   } else if (p === '/assets/yozora.png') {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     res.end(fs.readFileSync(path.join(root, 'assets/yozora-256.png')));
@@ -156,9 +156,9 @@ const server = http.createServer(async (req, res) => {
     await page.waitForFunction(() => document.getElementById('source-save').disabled);
     check('source toggles, dependency hint, and save');
 
-    // 4. All 11 themes + EN/JA i18n
+    // 4. All themes + EN/JA i18n
     // Return to the initial selection last so each click fires a change event.
-    for (const th of ['uika', 'pine', 'kurisu', 'ava', 'astra', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light', 'yozora']) {
+    for (const th of ['uika', 'pine', 'kurisu', 'ava', 'astra', 'harbor-98', 'mariyaholic-98', 'sumimi', 'ledger', 'confluence', 'astra-light', 'yozora']) {
       await choose(page, 'theme', th, 'saved');
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), th);
       const classic = ['kurisu', 'ava', 'mariyaholic-98'].includes(th);
@@ -175,6 +175,24 @@ const server = http.createServer(async (req, res) => {
         });
         assert.equal(face, typewriter, th);
       }
+      if (th === 'harbor-98' || th === 'mariyaholic-98') {
+        const backdrop = await page.locator('#preview .card').evaluate(el => getComputedStyle(el, '::after').backgroundImage);
+        assert.equal(backdrop.includes('/assets/harbor-98.svg'), !classic, th);
+        if (!classic) {
+          const ferry = () => page.locator('#preview .card').evaluate(el => {
+            const css = getComputedStyle(el, '::before');
+            return [css.animationName, css.backgroundPositionX];
+          });
+          assert.equal((await ferry())[0], 'none');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          const [name, start] = await ferry();
+          assert.equal(name, 'ferry-crossing');
+          await page.waitForTimeout(460);
+          assert.notEqual((await ferry())[1], start);
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          assert.equal((await ferry())[0], 'none');
+        }
+      }
       for (const width of [320, 360, 560]) {
         await page.setViewportSize({ width, height: 760 });
         await page.evaluate(() => document.fonts.ready);
@@ -186,7 +204,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('#source-fields legend').textContent(), '優先するプレーヤー');
     await choose(page, 'language', 'en', 'saved');
     assert.equal(await page.locator('#source-fields legend').textContent(), 'Which player comes first?');
-    check('all 11 themes and EN/JA language switching');
+    check('all 12 themes and EN/JA language switching');
 
     // 5. Discord card form and hidden rules
     await page.locator('#cf-details').fill('{{.Title}} [edit]');

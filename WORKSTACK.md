@@ -3,9 +3,17 @@
 Active open threads and latest handoff.
 
 ## Open Threads
-- Keep feat/panel-themes in draft until the owner resolves Ava, Kurisu and Mariyaholic-98.
+- Keep PR #35 in draft until the owner resolves Ava and Kurisu. Mariyaharbor-98 is approved alongside Mariyaholic-98.
 
 ## Latest Handoff
+From→To: codex.impl → codex.review
+Done: Added Mariyaharbor-98 with a moving ferry, reduced motion and the original Mariyaholic-98 option.
+Next: Review Ava and Kurisu in Desktop/Site-AB/controls/character-panels.html before updating the GitHub draft.
+Files: internal/server/ui.html, assets, internal/server/server.go, scripts/check-ui.cjs
+Verify: node scripts/check-ui.cjs
+Blockers: Ava and Kurisu await the owner. Both branches remain local.
+
+## Typewriter handoff
 From→To: codex.impl → codex.review
 Done: Bundled Courier Prime and Cutive Mono in the panel and retired both coding fonts.
 Next: Compare the typography in Desktop/Site-AB/controls/typewriters.html.
