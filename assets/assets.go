@@ -15,3 +15,9 @@ var Harbor98SVG []byte
 
 //go:embed ferry.svg
 var FerrySVG []byte
+
+//go:embed bridge.svg
+var BridgeSVG []byte
+
+//go:embed worldlines.svg
+var WorldlinesSVG []byte

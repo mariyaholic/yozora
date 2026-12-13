@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110" preserveAspectRatio="none" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <pattern id="ticks" width="12" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 0v7m4-7v3m4-3v3" stroke="#785b44" stroke-width=".8"/>
+    </pattern>
+    <g id="event" stroke="#573c30" stroke-width="1.25" fill="#f6ead4">
+      <circle r="3.4"/><circle r="1" fill="#573c30"/>
+    </g>
+    <g id="jump" stroke="#9d2630">
+      <circle r="8" stroke-width=".9" stroke-dasharray="14 3 6 2"/>
+      <circle r="4.6" fill="#f9edcf" stroke-width="1.6"/>
+      <circle r="2.1" fill="#9d2630" stroke="none"/>
+    </g>
+  </defs>
+  <path fill="url(#ticks)" d="M36 2h324v8H36z" opacity=".65"/>
+  <g stroke="#684939" opacity=".56" stroke-dasharray="2 4">
+    <path d="M52 17v78M104 6v96M162 12v88M224 7v96M293 10v93M337 7v96"/>
+    <path d="M8 56h352"/>
+  </g>
+  <g stroke="#785c49" stroke-width="1.1">
+    <path d="M0 35C34 35 38 55 52 56C79 56 78 19 104 19S136 46 162 46S188 28 224 28S266 55 293 55S320 28 360 28"/>
+    <path d="M0 82C23 82 32 56 52 56C73 56 83 88 104 88S136 74 162 74C187 74 199 93 224 93S271 55 293 55S326 85 360 85"/>
+    <path d="M2 69C32 69 33 56 52 56C88 56 71 33 104 33S141 74 162 74S201 51 224 51C249 51 257 55 293 55C319 55 331 63 360 63"/>
+    <path d="M52 56C82 56 79 75 104 75S137 46 162 46S197 75 224 75S275 55 293 55" stroke-dasharray="6 3"/>
+  </g>
+  <g stroke="#3e3631" stroke-width="1.5">
+    <path d="M0 52Q25 52 52 56C78 56 78 62 104 62C130 62 147 74 162 74S196 62 224 62S256 55 293 55C335 55 320 96 360 96"/>
+    <path d="M104 19C132 19 134 32 162 32C191 32 195 17 224 17C257 17 270 55 293 55S317 43 360 43"/>
+  </g>
+  <use href="#event" x="104" y="19"/><use href="#event" x="162" y="46"/>
+  <use href="#event" x="104" y="88"/><use href="#event" x="224" y="93"/>
+  <use href="#event" x="224" y="17"/><use href="#event" x="104" y="62"/>
+  <path d="M8 65C28 65 30 56 52 56C87 56 84 100 133 100Q151 100 162 74M162 32C181 32 201 51 224 51S262 55 293 55C316 55 320 17 360 17" stroke="#ad2733" stroke-width="2.6"/>
+  <path d="M162 74V32" stroke="#ad2733" stroke-width="1.8" stroke-dasharray="3 3"/>
+  <path d="m157 49 5-9 5 9m-5 8v-9" stroke="#ad2733" stroke-width="1.8"/>
+  <use href="#jump" x="52" y="56"/><use href="#jump" x="162" y="74"/>
+  <use href="#jump" x="162" y="32"/><use href="#jump" x="293" y="55"/>
+  <path d="M279 57c-1-19 33-22 29-1s-31 19-29-2" stroke="#a72a36" stroke-width="1.1"/>
+</svg>
