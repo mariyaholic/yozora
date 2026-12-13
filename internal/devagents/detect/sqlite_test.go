@@ -97,14 +97,14 @@ func TestAntigravitySessionStates(t *testing.T) {
 			}
 			exec(t, db, "INSERT INTO gen_metadata VALUES (0, ?)", pbS(1, pbS(19, []byte("gemini-old"))))
 			exec(t, db, "INSERT INTO gen_metadata VALUES (1, ?)", pbS(1, cat(pbV(3, 9), pbS(19, []byte("gemini-4-hydrogen-tiered-high")))))
-			exec(t, db, "INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", pbS(2, []byte("file:///c%3A/Users/me/Desktop/Uika")))
+			exec(t, db, "INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", pbS(2, []byte("file:///c%3A/Users/me/Desktop/Sample")))
 			db.Close()
 			got := AntigravitySessions(root, time.Now(), 15*time.Minute)
 			if len(got) != 1 {
 				t.Fatalf("sessions = %+v", got)
 			}
 			s := got[0]
-			if s.Doing != c.want || s.Tool != "Antigravity" || s.Surface != "AI IDE" || s.Model != "gemini-4-hydrogen" || s.Effort != "high" || s.Project != "Uika" || !s.Started.Equal(time.Unix(1795617565, 0)) {
+			if s.Doing != c.want || s.Tool != "Antigravity" || s.Surface != "AI IDE" || s.Model != "gemini-4-hydrogen" || s.Effort != "high" || s.Project != "Sample" || !s.Started.Equal(time.Unix(1795617565, 0)) {
 				t.Fatalf("session = %+v, want %v", s, c.want)
 			}
 		})
@@ -129,7 +129,7 @@ func TestOpencodeV2(t *testing.T) {
 				"CREATE TABLE session_message (id text primary key, session_id text, type text, seq integer, time_created integer, time_updated integer, data text)",
 				"CREATE TABLE session_v2 (id text primary key, directory text, time_created integer)",
 				"CREATE TABLE message (id text primary key, session_id text, data text)")
-			exec(t, db, "INSERT INTO session_v2 VALUES ('ses_1', 'C:\\Users\\me\\Desktop\\Uika', 1790000000000)")
+			exec(t, db, "INSERT INTO session_v2 VALUES ('ses_1', 'C:\\Users\\me\\Desktop\\Sample', 1790000000000)")
 			// An older session's model must not leak into the newer one.
 			exec(t, db, `INSERT INTO session_message VALUES ('m0', 'ses_0', 'assistant', 0, 0, 0, '{"model":{"id":"other"}}')`)
 			for i, r := range c.rows {
@@ -141,7 +141,7 @@ func TestOpencodeV2(t *testing.T) {
 				t.Fatalf("sessions = %+v", got)
 			}
 			s := got[0]
-			if s.Doing != c.want || s.Tool != "opencode" || s.Project != "Uika" || s.Started.IsZero() {
+			if s.Doing != c.want || s.Tool != "opencode" || s.Project != "Sample" || s.Started.IsZero() {
 				t.Fatalf("session = %+v, want %v", s, c.want)
 			}
 			if c.name != "user" && (s.Model != "hy4-flash-free" || s.Effort != "high") {
@@ -157,15 +157,15 @@ func TestOpencodeLegacyMiMo(t *testing.T) {
 		"CREATE TABLE message (id text primary key, session_id text, data text)",
 		"CREATE TABLE part (id text primary key, message_id text, data text)",
 		"CREATE TABLE session (id text primary key, directory text, time_created integer)")
-	exec(t, db, "INSERT INTO session VALUES ('s', 'D:\\work\\Argonaut_Oak', 1790000000000)")
+	exec(t, db, "INSERT INTO session VALUES ('s', 'D:\\work\\Sample', 1790000000000)")
 	exec(t, db, `INSERT INTO message VALUES ('m1', 's', '{"role":"user"}')`)
-	exec(t, db, `INSERT INTO message VALUES ('m2', 's', '{"role":"assistant","modelID":"mimo-v2.6","path":{"cwd":"D:\\work\\Argonaut_Oak"},"time":{"created":1}}')`)
+	exec(t, db, `INSERT INTO message VALUES ('m2', 's', '{"role":"assistant","modelID":"mimo-v2.6","path":{"cwd":"D:\\work\\Sample"},"time":{"created":1}}')`)
 	exec(t, db, `INSERT INTO part VALUES ('p1', 'm2', '{"type":"step-start"}')`)
 	exec(t, db, `INSERT INTO part VALUES ('p2', 'm2', '{"type":"tool","tool":"bash","state":{"status":"running"}}')`)
 	exec(t, db, `INSERT INTO part VALUES ('p3', 'm2', '{"type":"step-finish"}')`)
 	db.Close()
 	got := OpencodeSessions(path, "MiMo Code", time.Now(), 15*time.Minute)
-	if len(got) != 1 || got[0].Doing != Running || got[0].Model != "mimo-v2.6" || got[0].Project != "Argonaut_Oak" || got[0].Tool != "MiMo Code" {
+	if len(got) != 1 || got[0].Doing != Running || got[0].Model != "mimo-v2.6" || got[0].Project != "Sample" || got[0].Tool != "MiMo Code" {
 		t.Fatalf("sessions = %+v", got)
 	}
 	if got := OpencodeSessions(filepath.Join(t.TempDir(), "absent.db"), "opencode", time.Now(), time.Minute); got != nil {
@@ -178,7 +178,7 @@ func TestHermes(t *testing.T) {
 	db := makeDB(t, path,
 		"CREATE TABLE sessions (id text primary key, source text, model text, cwd text, started_at real)",
 		"CREATE TABLE messages (id integer primary key autoincrement, session_id text, role text, content text, tool_calls text, finish_reason text)")
-	exec(t, db, "INSERT INTO sessions VALUES ('s', 'desktop', 'gpt-6-luna', 'C:\\Users\\me\\Desktop\\Uika', 1791172800.5)")
+	exec(t, db, "INSERT INTO sessions VALUES ('s', 'desktop', 'gpt-6-luna', 'C:\\Users\\me\\Desktop\\Sample', 1791172800.5)")
 	exec(t, db, "INSERT INTO messages (session_id, role, content) VALUES ('s', 'user', 'secret')")
 	exec(t, db, `INSERT INTO messages (session_id, role, tool_calls) VALUES ('s', 'assistant', '[{"id":"1","type":"function","function":{"name":"terminal","arguments":"secret"}}]')`)
 	db.Close()
@@ -186,7 +186,7 @@ func TestHermes(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("sessions = %+v", got)
 	}
-	if s := got[0]; s.Doing != Running || s.Model != "gpt-6-luna" || s.Surface != "desktop app" || s.Project != "Uika" || s.Started.Unix() != 1791172800 {
+	if s := got[0]; s.Doing != Running || s.Model != "gpt-6-luna" || s.Surface != "desktop app" || s.Project != "Sample" || s.Started.Unix() != 1791172800 {
 		t.Fatalf("session = %+v", s)
 	}
 }
@@ -196,7 +196,7 @@ func TestFreebuff(t *testing.T) {
 	db := makeDB(t, filepath.Join(root, "p1", "desktop-v2.db"),
 		"CREATE TABLE threads (id text primary key, model text, reasoning_effort text, turn_state text, project_path text, created_at integer, updated_at integer)",
 		"CREATE TABLE messages (seq integer primary key autoincrement, thread_id text, role text, parts_json text)")
-	exec(t, db, "INSERT INTO threads VALUES ('t', 'fbc/beam-free', 'high', 'running', 'D:\\work\\Argonaut_Oak', 1794485782671, 1794496865522)")
+	exec(t, db, "INSERT INTO threads VALUES ('t', 'fbc/beam-free', 'high', 'running', 'D:\\work\\Sample', 1794485782671, 1794496865522)")
 	exec(t, db, "INSERT INTO threads VALUES ('old', 'other', '', 'idle', 'D:\\x', 1, 2)")
 	exec(t, db, `INSERT INTO messages (thread_id, role, parts_json) VALUES ('old', 'assistant', '[]')`)
 	exec(t, db, `INSERT INTO messages (thread_id, role, parts_json) VALUES ('t', 'assistant', '[{"kind":"reasoning","text":"x"},{"kind":"tool","toolName":"str_replace","input":{}}]')`)
@@ -205,7 +205,7 @@ func TestFreebuff(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("sessions = %+v", got)
 	}
-	if s := got[0]; s.Doing != Editing || s.Model != "fbc/beam-free" || s.Effort != "high" || s.Project != "Argonaut_Oak" || s.Started.IsZero() {
+	if s := got[0]; s.Doing != Editing || s.Model != "fbc/beam-free" || s.Effort != "high" || s.Project != "Sample" || s.Started.IsZero() {
 		t.Fatalf("session = %+v", s)
 	}
 }

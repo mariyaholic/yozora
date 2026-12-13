@@ -22,7 +22,7 @@ func write(t *testing.T, path string, lines ...string) {
 
 const (
 	cHead      = `{"type":"permission-mode","sessionId":"s"}`
-	cUser      = `{"type":"user","timestamp":"2026-11-25T10:00:00Z","cwd":"C:\\Users\\me\\Desktop\\Uika","entrypoint":"claude-desktop","message":{"role":"user","content":"secret prompt text"}}`
+	cUser      = `{"type":"user","timestamp":"2026-11-25T10:00:00Z","cwd":"C:\\Users\\me\\Desktop\\Sample","entrypoint":"claude-desktop","message":{"role":"user","content":"secret prompt text"}}`
 	cToolEdit  = `{"type":"assistant","timestamp":"2026-11-25T10:00:05Z","entrypoint":"claude-desktop","effort":"medium","perTurnEffort":"max","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"thinking","thinking":"x"},{"type":"tool_use","name":"Edit","input":{"file_path":"C:\\secret.go"}}]}}`
 	cToolBash  = `{"type":"assistant","timestamp":"2026-11-25T10:00:06Z","effort":"max","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","name":"Bash","input":{"command":"rm -rf"}}]}}`
 	cResult    = `{"type":"user","timestamp":"2026-11-25T10:00:07Z","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}`
@@ -57,7 +57,7 @@ func TestClaudeSessionStates(t *testing.T) {
 			if s.Doing != c.want || s.Model != "claude-opus-5-5" || s.Effort != "max" || s.Tool != "Claude Code" || !s.FromLog {
 				t.Fatalf("session = %+v, want %v", s, c.want)
 			}
-			if s.Project != "Uika" || s.Surface != "desktop app" || !s.Started.Equal(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)) {
+			if s.Project != "Sample" || s.Surface != "desktop app" || !s.Started.Equal(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)) {
 				t.Fatalf("session = %+v", s)
 			}
 		})
@@ -79,8 +79,8 @@ func TestClaudeSkipsOldAndNestedLogs(t *testing.T) {
 }
 
 func TestCodexSessionStates(t *testing.T) {
-	meta := `{"timestamp":"2026-11-25T09:00:00Z","type":"session_meta","payload":{"timestamp":"2026-11-25T09:00:00Z","cwd":"D:\\work\\tickatlas","originator":"codex_cli_rs"}}`
-	ctx := `{"timestamp":"2026-11-25T09:00:01Z","type":"turn_context","payload":{"model":"gpt-5.1-codex","effort":"xhigh","cwd":"D:\\work\\tickatlas"}}`
+	meta := `{"timestamp":"2026-11-25T09:00:00Z","type":"session_meta","payload":{"timestamp":"2026-11-25T09:00:00Z","cwd":"D:\\work\\Sample","originator":"codex_cli_rs"}}`
+	ctx := `{"timestamp":"2026-11-25T09:00:01Z","type":"turn_context","payload":{"model":"gpt-5.1-codex","effort":"xhigh","cwd":"D:\\work\\Sample"}}`
 	started := `{"type":"event_msg","payload":{"type":"task_started"}}`
 	call := `{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"secret\"]}"}}`
 	patch := `{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** secret"}}`
@@ -107,7 +107,7 @@ func TestCodexSessionStates(t *testing.T) {
 				t.Fatalf("sessions = %+v", got)
 			}
 			s := got[0]
-			if s.Doing != c.want || s.Model != "gpt-5.1-codex" || s.Effort != "xhigh" || s.Project != "tickatlas" || s.Surface != "CLI" || s.Started.IsZero() {
+			if s.Doing != c.want || s.Model != "gpt-5.1-codex" || s.Effort != "xhigh" || s.Project != "Sample" || s.Surface != "CLI" || s.Started.IsZero() {
 				t.Fatalf("session = %+v, want %v", s, c.want)
 			}
 		})
